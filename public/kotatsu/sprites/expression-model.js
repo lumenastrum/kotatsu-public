@@ -143,14 +143,28 @@ export function wideSampleForClassify(text, half = WIDE_HALF_CHARS, fits = SAMPL
 /**
  * The key a message's stored entry carries: everything the classifier may read of it (the ending,
  * and the wider read when the reply is long), so an edit anywhere in either re-classifies.
+ * The key also carries HOW it was read: a reply read through a translation (`reading` = 'en') keys
+ * apart from the same reply read as written, so switching translation on or off reads it again.
  * @param {string} text the raw message
+ * @param {string} [reading] '' as written, or the language it was translated to first
  * @returns {string} '' when there is nothing to classify
  */
-export function classifyKey(text) {
+export function classifyKey(text, reading = '') {
     const sample = sampleForClassify(text);
     if (!sample) return '';
     const wide = wideSampleForClassify(text);
-    return sampleKey(wide ? `${sample}\n${wide}` : sample);
+    const read = wide ? `${sample}\n${wide}` : sample;
+    return sampleKey(reading ? `${read}\n>${reading}` : read);
+}
+
+/**
+ * What a translator handed back, ready for the classifier: the trimmed text, or '' when it gave
+ * nothing usable (stock's `translate()` resolves to `undefined` when its provider fails).
+ * @param {unknown} translated
+ * @returns {string}
+ */
+export function usableTranslation(translated) {
+    return typeof translated === 'string' ? translated.replace(/\s+/g, ' ').trim() : '';
 }
 
 /**

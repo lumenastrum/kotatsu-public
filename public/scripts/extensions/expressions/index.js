@@ -1094,6 +1094,13 @@ export async function getExpressionLabel(text, expressionsApi = extension_settin
         return extension_settings.expressions.fallback_expression;
     }
 
+    // Kotatsu: with no classifier picked there is nothing to read, so nothing is translated either. Stock translated
+    // the whole reply first and only then answered '' (the `none` case below). The Stage follows the translate
+    // switch by itself (public issue #13), and a person who ticks it for the Stage alone gets one translation, not two.
+    if (expressionsApi === EXPRESSION_API.none) {
+        return '';
+    }
+
     if (extension_settings.expressions.translate && typeof globalThis.translate === 'function') {
         text = await globalThis.translate(text, 'en');
     }

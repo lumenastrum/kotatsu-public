@@ -12,9 +12,17 @@
  * and the classifier's first use downloads its model (66 MB, measured 2026-10-10). Offline with
  * no model the route answers 500 at once; the classifier is then left alone until the chat
  * changes, and the messages stay unlabelled (the card art shows).
+ *
+ * The classifier only understands English. A chat in another language can be read through a
+ * translation first: stock Character Expressions' own switch, "Translate text to English before
+ * classification" (`extension_settings.expressions.translate`), is followed here too, with the
+ * provider picked in Chat Translation (public issue #13). It is off unless the person turns it on,
+ * because it sends the sampled lines of each reply to that provider. A translator that fails is
+ * left alone until the chat changes, and replies are read as written meanwhile.
  */
 
 import { chat, getRequestHeaders, is_send_press, saveChatDebounced, syncMesToSwipe } from '../../script.js';
+import { extension_settings } from '../../scripts/extensions.js';
 import { eventSource, event_types } from '../../scripts/events.js';
 import { is_group_generating } from '../../scripts/group-chats.js';
 import { isNarratorCard } from '../groups/narrator.js';
@@ -29,6 +37,7 @@ import {
     resolveExpression,
     sampleForClassify,
     surerExpression,
+    usableTranslation,
     wantsWiderRead,
     wideSampleForClassify,
 } from './expression-model.js';
@@ -47,8 +56,59 @@ let queue = Promise.resolve();
 const pending = new WeakSet();
 /** Set when the route fails; cleared when the chat changes. */
 let classifierDown = false;
+/** Set when the translator gives nothing back; cleared when the chat changes. */
+let translatorDown = false;
 /** Diagnostics for the door and the probe. */
-const stats = { classified: 0, widened: 0, skippedNoSprites: 0, dropped: 0, failed: 0, lastMs: 0 };
+const stats = { classified: 0, widened: 0, translated: 0, translateFailed: 0, skippedNoSprites: 0, dropped: 0, failed: 0, lastMs: 0 };
+
+/** Thrown when the translator gives nothing usable back; the reply is then read as written. */
+class TranslatorDown extends Error {}
+
+/**
+ * The language replies are translated to before the classifier reads them: 'en' when the person
+ * switched that on in Character Expressions and Chat Translation is loaded, else '' (as written).
+ * @returns {string}
+ */
+function wantedLanguage() {
+    return extension_settings.expressions?.translate && chatTranslation() ? 'en' : '';
+}
+
+/**
+ * {@link wantedLanguage} while the translator answers; '' (as written) once it has failed in this chat.
+ * @returns {string}
+ */
+function readingLanguage() {
+    return translatorDown ? '' : wantedLanguage();
+}
+
+/**
+ * Chat Translation's `translate(text, lang)`, which that extension leaves on `globalThis` once it
+ * has loaded (stock Character Expressions reaches it the same way).
+ * @returns {((text: string, lang: string) => Promise<unknown>) | null}
+ */
+function chatTranslation() {
+    const translate = /** @type {any} */ (globalThis).translate;
+    return typeof translate === 'function' ? translate : null;
+}
+
+/**
+ * One sample in the language the classifier understands.
+ * @param {string} text
+ * @param {string} reading {@link readingLanguage}
+ * @returns {Promise<string>} `text` itself when nothing is translated; rejects with {@link TranslatorDown}
+ */
+async function inReadingLanguage(text, reading) {
+    if (!reading) return text;
+    let english = '';
+    try {
+        english = usableTranslation(await chatTranslation()?.(text, reading));
+    } catch (error) {
+        console.warn('[Kotatsu sprites] Chat Translation failed.', error);
+    }
+    if (!english) throw new TranslatorDown('the translator gave nothing back');
+    stats.translated += 1;
+    return english;
+}
 
 /**
  * The character a message would put on stage, or null for the user, system lines, pictures and
@@ -95,8 +155,12 @@ async function classify(message) {
     const character = stageCharacterFor(message);
     if (!character || classifierDown) return readStoredExpression(message);
     const sample = sampleForClassify(message.mes);
-    const key = classifyKey(message.mes);
+    const reading = readingLanguage();
+    const key = classifyKey(message.mes, reading);
     if (!needsClassify(message, sample, key)) return readStoredExpression(message);
+    // The translator is down: a reply it already read keeps that answer rather than being read again as written.
+    const wanted = wantedLanguage();
+    if (wanted && !reading && !needsClassify(message, sample, classifyKey(message.mes, wanted))) return readStoredExpression(message);
     const set = await spriteSetFor(character);
     if (!set.labels.size) {
         stats.skippedNoSprites += 1;
@@ -108,13 +172,20 @@ async function classify(message) {
         // How the reply ends decides the face. When that reads unsure and the reply is long, the classifier also
         // reads its opening with its ending (stock's own sample), and the surer answer is kept: a reply that
         // opens furious and closes on quiet narration used to rest on `neutral` (public issue #13).
-        stored = buildStoredExpression(sample, await askClassifier(sample), key);
+        stored = buildStoredExpression(sample, await askClassifier(await inReadingLanguage(sample, reading)), key);
         const wide = wideSampleForClassify(message.mes);
         if (wantsWiderRead(stored, wide)) {
             stats.widened += 1;
-            stored = surerExpression(stored, buildStoredExpression(wide, await askClassifier(wide), key));
+            stored = surerExpression(stored, buildStoredExpression(wide, await askClassifier(await inReadingLanguage(wide, reading)), key));
         }
     } catch (error) {
+        if (error instanceof TranslatorDown) {
+            // Read as written instead (its key differs, so a translated read is tried again once the chat changes).
+            stats.translateFailed += 1;
+            translatorDown = true;
+            console.warn('[Kotatsu sprites] Chat Translation gave nothing back; replies are read as written until the chat changes.');
+            return classify(message);
+        }
         stats.failed += 1;
         classifierDown = true;
         console.warn('[Kotatsu sprites] The local classifier is unavailable; faces stay as they are until the chat changes.', error);
@@ -122,7 +193,7 @@ async function classify(message) {
     }
     stats.lastMs = Math.round(performance.now() - started);
     // A swipe or an edit while the classifier was reading: this answer is for other text.
-    if (classifyKey(message.mes) !== key) {
+    if (classifyKey(message.mes, reading) !== key) {
         stats.dropped += 1;
         return readStoredExpression(message);
     }
@@ -219,6 +290,7 @@ function onGroupRoundFinished() {
 
 function onChatChanged() {
     classifierDown = false;
+    translatorDown = false;
     forgetSpriteSet();
     void classifyLatestPerSpeaker();
 }
@@ -244,7 +316,7 @@ export function installExpressions() {
     if (!targetWindow.kotatsu || typeof targetWindow.kotatsu !== 'object') targetWindow.kotatsu = {};
     targetWindow.kotatsu.sprites = {
         get state() {
-            return { ...stats, classifierDown, labelled: chat.filter(m => readStoredExpression(m)).length };
+            return { ...stats, classifierDown, translatorDown, reading: readingLanguage(), labelled: chat.filter(m => readStoredExpression(m)).length };
         },
         classify: scheduleClassify,
         latest: classifyLatestPerSpeaker,
