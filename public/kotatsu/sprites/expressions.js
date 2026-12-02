@@ -23,10 +23,14 @@ import { isPictureMessage } from '../pictures/picture-model.js';
 import {
     EXPRESSION_EXTRA_KEY,
     buildStoredExpression,
+    classifyKey,
     needsClassify,
     readStoredExpression,
     resolveExpression,
     sampleForClassify,
+    surerExpression,
+    wantsWiderRead,
+    wideSampleForClassify,
 } from './expression-model.js';
 import { SPRITES_EVENT, forgetSpriteSet, spriteSetFor, spriteFolderFor } from './sprite-sets.js';
 
@@ -44,7 +48,7 @@ const pending = new WeakSet();
 /** Set when the route fails; cleared when the chat changes. */
 let classifierDown = false;
 /** Diagnostics for the door and the probe. */
-const stats = { classified: 0, skippedNoSprites: 0, dropped: 0, failed: 0, lastMs: 0 };
+const stats = { classified: 0, widened: 0, skippedNoSprites: 0, dropped: 0, failed: 0, lastMs: 0 };
 
 /**
  * The character a message would put on stage, or null for the user, system lines, pictures and
@@ -68,6 +72,21 @@ function beingWritten(messageId) {
 }
 
 /**
+ * One read by stock's local classifier.
+ * @param {string} text
+ * @returns {Promise<unknown>} the route's ranked answer (`[{label, score}]`); rejects when the route fails
+ */
+async function askClassifier(text) {
+    const response = await fetch('/api/extra/classify', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ text }),
+    });
+    if (!response.ok) throw new Error(`classify answered ${response.status}`);
+    return (await response.json())?.classification;
+}
+
+/**
  * Classifies one message if it needs it. Resolves to the stored entry, or null.
  * @param {any} message
  * @returns {Promise<import('./expression-model.js').StoredExpression | null>}
@@ -76,22 +95,25 @@ async function classify(message) {
     const character = stageCharacterFor(message);
     if (!character || classifierDown) return readStoredExpression(message);
     const sample = sampleForClassify(message.mes);
-    if (!needsClassify(message, sample)) return readStoredExpression(message);
+    const key = classifyKey(message.mes);
+    if (!needsClassify(message, sample, key)) return readStoredExpression(message);
     const set = await spriteSetFor(character);
     if (!set.labels.size) {
         stats.skippedNoSprites += 1;
         return null;
     }
     const started = performance.now();
-    let answer;
+    let stored;
     try {
-        const response = await fetch('/api/extra/classify', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ text: sample }),
-        });
-        if (!response.ok) throw new Error(`classify answered ${response.status}`);
-        answer = (await response.json())?.classification;
+        // How the reply ends decides the face. When that reads unsure and the reply is long, the classifier also
+        // reads its opening with its ending (stock's own sample), and the surer answer is kept: a reply that
+        // opens furious and closes on quiet narration used to rest on `neutral` (public issue #13).
+        stored = buildStoredExpression(sample, await askClassifier(sample), key);
+        const wide = wideSampleForClassify(message.mes);
+        if (wantsWiderRead(stored, wide)) {
+            stats.widened += 1;
+            stored = surerExpression(stored, buildStoredExpression(wide, await askClassifier(wide), key));
+        }
     } catch (error) {
         stats.failed += 1;
         classifierDown = true;
@@ -100,11 +122,10 @@ async function classify(message) {
     }
     stats.lastMs = Math.round(performance.now() - started);
     // A swipe or an edit while the classifier was reading: this answer is for other text.
-    if (sampleForClassify(message.mes) !== sample) {
+    if (classifyKey(message.mes) !== key) {
         stats.dropped += 1;
         return readStoredExpression(message);
     }
-    const stored = buildStoredExpression(sample, answer);
     if (!stored) return null;
     message.extra = message.extra && typeof message.extra === 'object' ? message.extra : {};
     message.extra[EXPRESSION_EXTRA_KEY] = stored;

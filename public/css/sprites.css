@@ -75,6 +75,19 @@ body[data-k-layout="rails"]:has(#chat[data-k-mes-variant="sprite"]) #sheld::befo
     content: none;
 }
 
+/* One figure per character. Stock Character Expressions paints its own copy of the same sprite
+   set (`#expression-wrapper`, and `#visual-novel-wrapper` for a group in its Visual Novel Mode):
+   with it switched on, a second, smaller figure showed beside the stage's (public issue #13,
+   measured 2026-12-01: `#expression-holder` 100×100 at the bottom-left, under the stage's figure).
+   In this look the stage is the figure, so stock's two wrappers step aside. `visibility`, since
+   stock's worker writes `display` on both every two seconds and reads back whether they are
+   shown to tell which mode it is in; this leaves that untouched, and switching to another look
+   shows stock's sprite again as it was. */
+body[data-k-layout="rails"]:has(#chat[data-k-mes-variant="sprite"]) :is(#expression-wrapper, #visual-novel-wrapper) {
+    visibility: hidden;
+    pointer-events: none;
+}
+
 /* ── 2. Figures ──────────────────────────────────────────────────────────────
    Drawn full body, shown knees up: the box is fitted by HEIGHT, the sprite painted at
    132 % of it from the top (stage-model.js `STAGE.crop`), so every character shares one
