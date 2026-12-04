@@ -10,25 +10,25 @@
             "blurb": "Kotatsu's own sauce: light, warm, and written to let you lead.",
             "permission": { "status": "own" }
         },
-        "Sola Kindling V3": {
+        "Sola Kindling V3.1": {
             "title": "Sola · Kindling",
             "author": "Pyrxpia",
             "url": "https://github.com/Pyrxpia/sola-hub",
-            "source": "default/presets-upstream/Sola Kindling V3.json",
-            "upstream": { "repo": "Pyrxpia/sola-hub", "path": "presets/☀️ 🧡 Sola Kindling V3 ST 🧡 ☀️.json", "blob": "6a73deb0c3552f90b1700f794871bb5a73d08c8f" },
+            "source": "default/presets-upstream/Sola Kindling V3.1.json",
+            "upstream": { "repo": "Pyrxpia/sola-hub", "path": "presets/☀️ 🧡 Sola Kindling V3.1 ST 🧡 ☀️.json", "blob": "175c12ee034dc214377c0f0109475ad23c3a4ee5" },
             "support": "https://ko-fi.com/pyropia",
             "blurb": "Small and scene-focused: Sola's most important prompts, with an optional Feeling Engine and the Easel.",
-            "permission": { "status": "granted", "date": "2026-10-03", "note": "Sola and its regex, updated with her releases. V5 Flame and Kindling V3 replaced V4 Flame and Kindling V2 on 2026-11-24." }
+            "permission": { "status": "granted", "date": "2026-10-03", "note": "Sola and its regex, updated with her releases. V5.1 Flame and Kindling V3.1 replaced V5 Flame and Kindling V3 on 2026-12-04." }
         },
-        "Sola V5 Flame": {
-            "title": "Sola V5 · Flame",
+        "Sola V5.1 Flame": {
+            "title": "Sola V5.1 · Flame",
             "author": "Pyrxpia",
             "url": "https://github.com/Pyrxpia/sola-hub",
-            "source": "default/presets-upstream/Sola V5 Flame.json",
-            "upstream": { "repo": "Pyrxpia/sola-hub", "path": "presets/☀️ 🧡 Sola V5 Flame ST - Complete 🧡 ☀️.json", "blob": "c41abdd2abfd74d40e63fce2b4f7f83020827c74" },
+            "source": "default/presets-upstream/Sola V5.1 Flame.json",
+            "upstream": { "repo": "Pyrxpia/sola-hub", "path": "presets/☀️ 🧡 Sola V5.1 Flame ST - Complete 🧡 ☀️.json", "blob": "d4897903f89d3024184867965917d47c56e54fbf" },
             "support": "https://ko-fi.com/pyropia",
-            "blurb": "The full engine: pick one of eight Sola minds, with trackers, the Easel director, HTML headers, model patches and review tools.",
-            "permission": { "status": "granted", "date": "2026-10-03", "note": "Sola and its regex, updated with her releases. V5 Flame and Kindling V3 replaced V4 Flame and Kindling V2 on 2026-11-24. Ships her Complete edition: the Full regex pack embedded." }
+            "blurb": "The full engine: pick one of nine Sola minds, with trackers, the Easel director, HTML headers, model patches and review tools.",
+            "permission": { "status": "granted", "date": "2026-10-03", "note": "Sola and its regex, updated with her releases. V5.1 Flame and Kindling V3.1 replaced V5 Flame and Kindling V3 on 2026-12-04. Ships her Complete edition: the Full regex pack embedded." }
         },
         "Freaky Frankenstein 5.6 Internal States Argon Edition": {
             "title": "Freaky Frankenstein 5.6",
