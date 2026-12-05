@@ -25,7 +25,7 @@
             "author": "Pyrxpia",
             "url": "https://github.com/Pyrxpia/sola-hub",
             "source": "default/presets-upstream/Sola V5.1 Flame.json",
-            "upstream": { "repo": "Pyrxpia/sola-hub", "path": "presets/☀️ 🧡 Sola V5.1 Flame ST - Complete 🧡 ☀️.json", "blob": "d4897903f89d3024184867965917d47c56e54fbf" },
+            "upstream": { "repo": "Pyrxpia/sola-hub", "path": "presets/☀️ 🧡 Sola V5.1 Flame ST - Complete 🧡 ☀️.json", "blob": "c1b557d18d153ca03eea4ea21cf3b9ec4451d3da" },
             "support": "https://ko-fi.com/pyropia",
             "blurb": "The full engine: pick one of nine Sola minds, with trackers, the Easel director, HTML headers, model patches and review tools.",
             "permission": { "status": "granted", "date": "2026-10-03", "note": "Sola and its regex, updated with her releases. V5.1 Flame and Kindling V3.1 replaced V5 Flame and Kindling V3 on 2026-12-04. Ships her Complete edition: the Full regex pack embedded." }
