@@ -19,6 +19,7 @@ import { enumIcons } from '../../slash-commands/SlashCommandCommonEnumsProvider.
 import { enumTypes, SlashCommandEnumValue } from '../../slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { splitRecursive } from '../../utils.js';
+import { translateInChunks, translateProtected } from './protected-text.js';
 
 export const autoModeOptions = {
     NONE: 'none',
@@ -433,17 +434,7 @@ async function translateProviderYandex(text, lang) {
  * @returns {Promise<string>} Translated text
  */
 async function chunkedTranslate(text, lang, translateFn, chunkSize = 5000) {
-    if (text.length <= chunkSize) {
-        return await translateFn(text, lang);
-    }
-
-    const chunks = splitRecursive(text, chunkSize);
-
-    let result = '';
-    for (const chunk of chunks) {
-        result += await translateFn(chunk, lang);
-    }
-    return result;
+    return await translateInChunks(text, chunkSize, chunk => translateFn(chunk, lang));
 }
 
 /**
@@ -467,17 +458,9 @@ async function translate(text, lang, provider = null) {
             provider = extension_settings.translate.provider;
         }
 
-        // split text by embedded images links
-        const chunks = text.split(/!\[.*?]\([^)]*\)/);
-        const links = [...text.matchAll(/!\[.*?]\([^)]*\)/g)];
-
-        let result = '';
-        for (let i = 0; i < chunks.length; i++) {
-            result += await translateInner(chunks[i], lang, provider);
-            if (i < links.length) result += links[i][0];
-        }
-
-        return result;
+        // Markup, protocol blocks (<sola_easel>...</sola_easel>), code, macros and image
+        // links never reach the provider; only the prose around them is translated.
+        return await translateProtected(text, chunk => translateInner(chunk, lang, provider));
     } catch (error) {
         console.log(error);
         toastr.error(String(error), 'Failed to translate message');

@@ -16,9 +16,9 @@ export const WIKI_BASE = 'https://github.com/lumenastrum/kotatsu-public/wiki/';
 export const RELEASES = Object.freeze([
     // 1.0: Wrapped and the Pictures polish. Stills, not clips (Andres, 2026-11-18: "No need for video on
     // these, we can use our captures"), composed by playwright-rig/scripts/kotatsu-whatsnew-stills-1.0.mjs.
-    // Each 1.0.x carries 1.0.0's cards and stills (media moved along, now 1.0.7/) with its own lines on top.
+    // Each 1.0.x carries 1.0.0's cards and stills (media moved along, now 1.0.8/) with its own lines on top.
     Object.freeze({
-        version: '1.0.7',
+        version: '1.0.8',
         title: 'Wrapped',
         cards: [
             {
@@ -55,6 +55,7 @@ export const RELEASES = Object.freeze([
             },
         ],
         notes: [
+            'With Chat Translation on, the blocks your preset draws stay whole. Sola’s Easel, the Feeling Engine and Frankenstein’s Internal States keep their folded cards instead of spilling out as loose text. Tags, code, macros and pictures stay out of the translator, and only the story around them is translated. Long replies keep their paragraph breaks too. Thanks to Lore-Searcher for the report.',
             'Sola V5.1 · Flame ships Pyrxpia’s patched file: its Oath block checks your persona and your card by name. New installs get it. A copy you already have stays as it is.',
             'New sauces: Sola V5.1 · Flame and Sola · Kindling V3.1 by Pyrxpia. Both bring a Narration Style Guard, off until you turn it on, and Flame adds Easel: Open World, so the world keeps moving when you pass on a hook. Already playing with Sola V5? Your copy stays where it is.',
             'Chats in other languages can get faces in the Sprites look. Tick “Translate text to English before classification” under Character Expressions, and the stage reads each reply through Chat Translation before it picks a face. It stays off until you tick it, because it sends a few lines of each reply to the translator you chose. Thanks to her21105 for the idea.',
