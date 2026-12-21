@@ -619,9 +619,9 @@ export class ToolManager {
             return false;
         }
 
-        // GPT-6 Astra requires Responses for tools. Sol and Luna allow Chat Completions tools only without reasoning.
+        // Every GPT-6 Astra, and Sol from 6.1, require Responses for tools. Sol 6, Luna 6 and Terra 6.1 allow Chat Completions tools only without reasoning.
         if ([chat_completion_sources.OPENAI, chat_completion_sources.AZURE_OPENAI].includes(settings.chat_completion_source)
-            && (/^gpt-6-astra/.test(model) || (/^gpt-6-(sol|luna)/.test(model) && settings.reasoning_effort !== 'min'))) {
+            && (/^gpt-6(?:\.\d+)?-astra|^gpt-6\.\d+-sol/.test(model) || (/^gpt-6-(sol|luna)|^gpt-6\.1-terra/.test(model) && settings.reasoning_effort !== 'min'))) {
             return false;
         }
 

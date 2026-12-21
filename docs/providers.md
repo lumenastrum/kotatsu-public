@@ -10,7 +10,29 @@ All line numbers below are **this clone, post-`a4c64666c`**, verified by grep. T
 
 ---
 
-## State after the 2026-10-04 upstream sweep (read this first)
+## State after the 2026-12-21 upstream sweep (read this first)
+
+**Swept to** upstream `staging` as of 2026-12-21 (upstream 1.20.0 shipped 2026-12-20). This sweep was **selective**: fixes and security, not features. 58 commits are in, each with `-x`; list them with `git log --grep "cherry picked from commit"`. The next sweep still has to read the whole range from `ad29cbda6`, because what is not listed there was left out.
+
+**Left out on purpose:**
+- `81f4b2534` (trusted-proxy forwarded IP): collides with the `extraAllowChecks` door the phone pairing uses in the whitelist.
+- `8762e7fb4`, `648438522`, `6c7437e59` (private request filter on by default): can block local and LAN model servers.
+- `6ba12569e`, `5e1e51c66` (tool-call swipe and stop): fight our renderer.
+- `472967d11` (regex depth for hidden messages): ours goes through `resolveFormatDepth`.
+- `c14d28b5c` (custom connection transition), `7a15e35be` (needs the unpicked `934da04ae`), `ffd0cca45` (stable-diffusion conflict).
+
+**December models, by hand** (upstream's model commits conflicted): `claude-haiku-5-5`, `gemini-helium` (alias `gemini-4-helium`), `gpt-6.1-sol/terra`, `gpt-6.2-sol/astra`, `gpt-6.3-astra`, `glm-5.4`, `MiniMax-M4`, `MiniMax-M4-Highspeed`. `mimo-v2.5` and `mimo-v2.5-pro` removed (retired 2026-10-21).
+
+**Live-checked 2026-12-21:**
+- **OpenAI, Chat Completions, every GPT-6 through 6.3:** `stop`, `logit_bias` and effort `max` → 400 at any effort. Non-zero penalties and any temperature but 1 → 400 while reasoning. Only Sol 6, Luna 6 and Terra 6.1 take effort `none`; tools need `none`, so Astra and Sol 6.1+ get none. Pinned in `tests/model-parameters.test.js`. Upstream still sends `max` and `stop`.
+- **Gemini Helium:** minimal / low / high / xhigh all accepted; prefill and penalties → 400; image, audio and video input work.
+- **GLM-5.4:** the glm-5.3 dialect fits as is (thinking cannot be off; low / high / max; medium → 400).
+
+**From the makers' docs only, no key here:** Haiku 5.5, and MiniMax (1M context on every live model, image input, M4's fixed temperature and top_p).
+
+**Not covered:** Grok 4.6 / 4.7 effort (only `grok-4.5` has the special case) and Cohere's `command-a-plus-05-2026` and `command-a-reasoning-08-2025` are not in the menus. Meta's Model API has no provider here; it is OpenAI-compatible, so Custom reaches it.
+
+## State after the 2026-10-04 upstream sweep (history)
 
 **This section supersedes the counts in §1.0 and the "carried" status of A2, C1/C2/C4 and D1–D4 below.** Those entries stay as history.
 

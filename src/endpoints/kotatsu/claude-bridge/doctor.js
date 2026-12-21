@@ -95,18 +95,39 @@ export async function readClaudeCliVersion() {
 
 /**
  * Reads `claude auth status` and keeps only {@link AUTH_STATUS_FIELDS}.
+ *
+ * Signed out, the CLI still prints its JSON (`loggedIn: false`) but exits 1. That report is
+ * the one that matters most, so a non-zero exit with parseable JSON is a real answer, not
+ * "unavailable" — dropping it is what let the tour, the card and the composer all say
+ * "Connected" over a dead login (Skydive smoke test, 2026-12-15).
  * @returns {Promise<object>} Reduced auth status
  */
 export async function readClaudeAuthStatus() {
     const result = await runClaude(['auth', 'status']);
-    if (!result.ok) {
-        return { available: false, error: result.error ?? result.stderr ?? `claude auth status exited ${result.status}` };
-    }
+    return reduceAuthStatus(result);
+}
 
+/**
+ * Turns a `claude auth status` run into the reduced report. Exported for tests.
+ * @param {{ok: boolean, stdout: string, stderr: string, status: number|null, error?: string}} result CLI result
+ * @returns {object} Reduced auth status
+ */
+export function reduceAuthStatus(result) {
     let parsed;
+    let isJson = false;
     try {
         parsed = JSON.parse(result.stdout);
+        isJson = true;
     } catch {
+        isJson = false;
+    }
+
+    // A failed run counts only when it still says who is (not) signed in.
+    const answered = isJson && typeof parsed?.loggedIn === 'boolean';
+    if (!result.ok && !answered) {
+        return { available: false, error: result.error || result.stderr || `claude auth status exited ${result.status}` };
+    }
+    if (!isJson) {
         return { available: false, error: 'claude auth status did not return JSON' };
     }
 

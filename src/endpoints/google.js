@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 
 import { readSecret, SECRET_KEYS } from './secrets.js';
 import { GEMINI_SAFETY, VERTEX_SAFETY } from '../constants.js';
-import { getConfigValue, trimTrailingSlash } from '../util.js';
+import { getConfigValue, trimTrailingSlash, isValidHostLabel } from '../util.js';
 
 const API_MAKERSUITE = 'https://generativelanguage.googleapis.com';
 const API_VERTEX_AI = 'https://us-central1-aiplatform.googleapis.com';
@@ -161,6 +161,9 @@ export function getProjectIdFromServiceAccount(serviceAccount) {
 export async function getGoogleApiConfig(request, model, endpoint = 'generateContent') {
     const useVertexAi = request.body.api === 'vertexai';
     const region = request.body.vertexai_region || 'us-central1';
+    if (useVertexAi && !isValidHostLabel(region)) {
+        throw new Error('Vertex AI region is not valid.');
+    }
     const apiName = useVertexAi ? 'Google Vertex AI' : 'Google AI Studio';
     const safetySettings = [...GEMINI_SAFETY, ...(useVertexAi ? VERTEX_SAFETY : [])];
 

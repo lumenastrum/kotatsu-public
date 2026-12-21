@@ -14,6 +14,33 @@ export const WIKI_BASE = 'https://github.com/lumenastrum/kotatsu-public/wiki/';
 
 /** @type {ReadonlyArray<import('./state.js').Release>} */
 export const RELEASES = Object.freeze([
+    // 1.1: chat folders. The still is composed from two real captures by
+    // playwright-rig/scripts/kotatsu-whatsnew-still-folders.mjs.
+    Object.freeze({
+        version: '1.1.0',
+        title: 'Folders for your chats',
+        cards: [
+            {
+                id: 'folders',
+                title: 'Put your chats in folders',
+                body: 'Open Folders above your chat list and choose New folder. Name it, tick the chats that belong there, and their branches come along. Each character and scene keeps its own folders, and removing a folder keeps every chat. Branches open right in the list now, each with its last line, so you can look around without leaving the chat you’re in.',
+                line: 'whatsNewFolders',
+                wiki: 'Release-Notes#v110',
+                still: true,
+            },
+        ],
+        notes: [
+            'New Claude models: Opus 5.6, Sonnet 5.6 and Haiku 5.5, with an API key or through Claude Code.',
+            'More new models: Gemini Helium, GPT-6.1 Sol and Terra, GPT-6.2 Sol and Astra, GPT-6.3 Astra, GLM-5.4, MiniMax M4 and M4 Highspeed. MiMo 2.5 and 2.5 Pro leave the menu, because Xiaomi retired them.',
+            'GPT-6 models no longer refuse a message because of stop strings, penalties or Maximum reasoning effort.',
+            'MiniMax reaches its full one million tokens of context, and you can show it pictures. DeepSeek Flash sees pictures too.',
+            'When Claude Code is signed out, Kotatsu says so and shows you how to sign in, before you send a message.',
+            'Searching the settings shows every match it counts, including the ones that wait for another switch. While settings are open, notifications stay clear of the search field and the close button.',
+            'A branch you give a name of its own becomes a chat of its own in the list.',
+            'Safer chats: a chat that fails to load is never saved over, and Continue keeps the edits you made to the last message.',
+            'Security and reliability fixes from SillyTavern, including one for crafted file names that could delete chats.',
+        ],
+    }),
     // 1.0: Wrapped and the Pictures polish. Stills, not clips (Andres, 2026-11-18: "No need for video on
     // these, we can use our captures"), composed by playwright-rig/scripts/kotatsu-whatsnew-stills-1.0.mjs.
     // Each 1.0.x carries 1.0.0's cards and stills (media moved along, now 1.0.8/) with its own lines on top.

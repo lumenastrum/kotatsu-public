@@ -475,22 +475,26 @@ body[data-k-layout="rails"] .k-rl-crow.is-active .k-rl-dot {
     background: var(--k-select);
 }
 
-/* The branch count: a small fork and a number, in the accent. Opens the
-   folded branches under the row. */
+/* Keep the disclosure against the edge even as pin and rename appear.
+   The whole button takes the click, including the space around the label. */
 body[data-k-layout="rails"] .k-rl-forks {
+    grid-column: 3;
+    grid-row: 1;
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    height: 18px;
-    margin: 0 4px 0 0;
-    padding: 0 4px;
+    gap: 4px;
+    min-height: 26px;
+    margin: 2px 4px 2px 0;
+    padding: 0 7px 0 9px;
     border: 0;
-    border-radius: var(--k-radius-sm);
-    background: transparent;
+    border-radius: var(--k-radius-pill);
+    background: color-mix(in srgb, var(--k-accent) 9%, transparent);
     color: var(--k-accent);
-    font-family: var(--k-font-mono);
-    font-size: var(--k-rl-chat-sub-size);
+    font-family: var(--k-font-ui);
+    font-size: var(--k-rl-meta-size);
+    font-weight: var(--k-rl-weight-active);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
     cursor: pointer;
     transition: color var(--k-motion), background-color var(--k-motion);
 }
@@ -498,7 +502,7 @@ body[data-k-layout="rails"] .k-rl-forks {
 body[data-k-layout="rails"] .k-rl-forks:hover,
 body[data-k-layout="rails"] .k-rl-forks:focus-visible {
     color: var(--k-accent-bright);
-    background-color: var(--k-ghost-hover);
+    background-color: color-mix(in srgb, var(--k-accent) 17%, transparent);
 }
 
 body[data-k-layout="rails"] .k-rl-forks:focus-visible {
@@ -506,14 +510,28 @@ body[data-k-layout="rails"] .k-rl-forks:focus-visible {
     outline-offset: 1px;
 }
 
-body[data-k-layout="rails"] .k-rl-forks[aria-expanded="true"] {
-    color: var(--k-accent-bright);
+body[data-k-layout="rails"] .k-rl-forks.has-current {
+    color: var(--k-select);
+    background-color: color-mix(in srgb, var(--k-select) 14%, transparent);
+}
+
+body[data-k-layout="rails"] .k-rl-forks .k-rl-chev {
+    width: 12px;
+    height: 12px;
+}
+
+@media (pointer: coarse) {
+    body[data-k-layout="rails"] .k-rl-forks {
+        min-height: 36px;
+    }
 }
 
 /* Pin and rename: out of the way until the row is pointed at or focused.
    Zero-width rather than display:none, so Tab still reaches them — and a
    focused one opens the pair. */
 body[data-k-layout="rails"] .k-rl-crow-acts {
+    grid-row: 1;
+    grid-column: 2;
     display: inline-flex;
     align-items: center;
     gap: 2px;
@@ -523,8 +541,8 @@ body[data-k-layout="rails"] .k-rl-crow-acts {
     transition: opacity var(--k-motion);
 }
 
-body[data-k-layout="rails"] .k-rl-crow:hover .k-rl-crow-acts,
-body[data-k-layout="rails"] .k-rl-crow:focus-within .k-rl-crow-acts {
+body[data-k-layout="rails"] .k-rl-crow:hover:not(:has(.k-rl-forks:hover)) .k-rl-crow-acts,
+body[data-k-layout="rails"] .k-rl-crow:focus-within:not(:has(.k-rl-forks:focus-visible)) .k-rl-crow-acts {
     width: auto;
     padding-right: 4px;
     overflow: visible;
@@ -617,35 +635,52 @@ body[data-k-layout="rails"] .k-rl-pill .k-rl-icon {
     height: 10px;
 }
 
-/* The row spans both lines on the left; the pin/rename pair sits at the top
-   right and the branch count at the bottom right, on the quiet line. */
-body[data-k-layout="rails"] .k-rl-crow--thread {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
-}
-
 body[data-k-layout="rails"] .k-rl-crow--thread .k-rl-crow-open {
     grid-column: 1;
-    grid-row: 1 / span 2;
     flex-direction: column;
     align-items: stretch;
     gap: 1px;
     padding: 6px 4px 7px var(--k-rl-thread-pad);
 }
 
-body[data-k-layout="rails"] .k-rl-crow--thread .k-rl-crow-acts {
-    grid-column: 2;
+/* Give Recent titles the full first line, then put the disclosure at
+   the end of the metadata line. Keep the entire top line clickable. */
+body[data-k-layout="rails"] .k-rl-crow--thread.has-forks .k-rl-crow-open {
+    grid-column: 1 / -1;
     grid-row: 1;
-    align-self: start;
-    margin-top: 3px;
+    gap: 6px;
 }
 
-body[data-k-layout="rails"] .k-rl-crow--thread .k-rl-forks {
-    grid-column: 2;
-    grid-row: 2;
-    justify-self: end;
+body[data-k-layout="rails"] .k-rl-crow--thread.has-forks .k-rl-crow-sub {
+    margin-right: 10em;
+}
+
+body[data-k-layout="rails"] .k-rl-crow--thread.has-forks .k-rl-forks {
     align-self: end;
-    margin-bottom: 5px;
+    min-height: 24px;
+    margin-bottom: 2px;
+}
+
+body[data-k-layout="rails"] .k-rl-crow--thread.has-forks .k-rl-crow-acts {
+    grid-column: 3;
+    align-self: start;
+    justify-self: end;
+    margin-top: 1px;
+}
+
+body[data-k-layout="rails"] .k-rl-crow--thread.has-forks:is(:hover, :focus-within) .k-rl-crow-name {
+    margin-right: calc(2 * var(--k-rl-icon-size) + 6px);
+}
+
+@media (pointer: coarse) {
+    body[data-k-layout="rails"] .k-rl-crow--thread.has-forks .k-rl-crow-open {
+        gap: 12px;
+        padding-bottom: 13px;
+    }
+
+    body[data-k-layout="rails"] .k-rl-crow--thread.has-forks .k-rl-forks {
+        min-height: 36px;
+    }
 }
 
 /* On the line: the dot sits over the hairline, punching it with the rail fill. */
@@ -653,10 +688,6 @@ body[data-k-layout="rails"] .k-rl-crow--thread .k-rl-dot {
     position: absolute;
     top: 11px;
     left: calc(var(--k-rl-thread-x) + 0.5px - var(--k-rl-dot-size) / 2);
-}
-
-body[data-k-layout="rails"] .k-rl-crow--thread.k-rl-crow--offshoot {
-    margin-left: var(--k-rl-offshoot-indent);
 }
 
 body[data-k-layout="rails"] .k-rl-thread .k-rl-thread-more {
@@ -684,14 +715,6 @@ body[data-k-layout="rails"] .k-rl-crow--compact .k-rl-crow-name {
 body[data-k-layout="rails"] .k-rl-crow--compact .k-rl-meta {
     color: var(--k-text-faint);
     font-size: var(--k-rl-chat-sub-size);
-}
-
-body[data-k-layout="rails"] .k-rl-crow--compact .k-rl-forks {
-    grid-column: 2;
-}
-
-body[data-k-layout="rails"] .k-rl-crow--compact .k-rl-crow-acts {
-    grid-column: 3;
 }
 
 body[data-k-layout="rails"] .k-rl-row--folder {
@@ -726,11 +749,307 @@ body[data-k-layout="rails"] .k-rl-row--folder .k-rl-meta {
 
 body[data-k-layout="rails"] .k-rl-row--folder .k-rl-chev {
     color: var(--k-text-muted);
+}
+
+body[data-k-layout="rails"] .k-rl-chev {
     transition: rotate var(--k-motion);
 }
 
+body[data-k-layout="rails"] .k-rl-details[open] .k-rl-chev,
+body[data-k-layout="rails"] .k-rl-forks[aria-expanded="true"] .k-rl-chev,
 body[data-k-layout="rails"] .k-rl-row--folder[aria-expanded="true"] .k-rl-chev {
     rotate: 90deg;
+}
+
+/* Branches share one compact two-line layout in both views. Each elbow
+   runs from the parent's dot to the branch, ending at the last row. */
+body[data-k-layout="rails"] .k-rl-offshoots {
+    margin: 0 0 4px calc(16px + var(--k-rl-depth) * var(--k-rl-folder-indent) + var(--k-rl-offshoot-indent));
+}
+
+body[data-k-layout="rails"] .k-rl-thread .k-rl-offshoots {
+    margin-left: calc(var(--k-rl-thread-x) + var(--k-rl-offshoot-indent));
+}
+
+body[data-k-layout="rails"] .k-rl-offshoots > * {
+    position: relative;
+}
+
+body[data-k-layout="rails"] .k-rl-offshoots > *::before,
+body[data-k-layout="rails"] .k-rl-offshoots > :not(:last-child)::after {
+    content: '';
+    position: absolute;
+    left: calc(-1 * var(--k-rl-offshoot-indent));
+    top: 0;
+    height: 50%;
+    width: var(--k-rl-offshoot-indent);
+    pointer-events: none;
+}
+
+body[data-k-layout="rails"] .k-rl-offshoots > *::before {
+    border-left: 1px solid color-mix(in srgb, var(--k-accent) 35%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--k-accent) 35%, transparent);
+    border-bottom-left-radius: var(--k-radius-md);
+}
+
+body[data-k-layout="rails"] .k-rl-offshoots > :not(:last-child)::after {
+    top: max(0px, 50% - var(--k-radius-md));
+    bottom: 0;
+    height: auto;
+    border-left: 1px solid color-mix(in srgb, var(--k-accent) 35%, transparent);
+}
+
+body[data-k-layout="rails"] .k-rl-offshoots .k-rl-crow .k-rl-crow-open {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 1px 6px;
+    align-items: center;
+    height: auto;
+    padding: 6px 8px 6px 4px;
+}
+
+body[data-k-layout="rails"] .k-rl-offshoots .k-rl-crow .k-rl-dot {
+    position: static;
+    grid-row: span 2;
+    width: var(--k-rl-dot-size-compact);
+    height: var(--k-rl-dot-size-compact);
+    margin: 0;
+}
+
+body[data-k-layout="rails"] .k-rl-branch-preview {
+    grid-column: 2 / -1;
+    color: var(--k-text-dim);
+    font-size: var(--k-rl-quiet-size);
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+body[data-k-layout="rails"] .k-rl-details summary {
+    display: flex;
+    color: var(--k-text-muted);
+    font-size: var(--k-rl-chat-name-size);
+    list-style: none;
+}
+
+body[data-k-layout="rails"] .k-rl-details summary::-webkit-details-marker {
+    display: none;
+}
+
+/* Manual folders and the name-based groups that follow them. */
+body[data-k-layout="rails"] .k-rl-new-folder,
+body[data-k-layout="rails"] .k-rl-add-chats {
+    display: flex;
+    color: var(--k-select);
+    font-size: var(--k-rl-chat-name-size);
+    font-weight: var(--k-rl-weight-active);
+}
+
+body[data-k-layout="rails"] .k-rl-add-chats {
+    padding-left: var(--k-rl-thread-pad);
+    font-size: var(--k-rl-quiet-size);
+}
+
+body[data-k-layout="rails"] .k-rl-manual {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+}
+
+body[data-k-layout="rails"] .k-rl-manual .k-rl-crow-act {
+    width: var(--k-rl-compact-height);
+    height: 100%;
+}
+
+body[data-k-layout="rails"] .k-rl-auto {
+    margin-top: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--k-border) 55%, transparent);
+}
+
+body[data-k-layout="rails"] .k-rl-auto summary,
+body[data-k-layout="rails"] .k-rl-auto p {
+    font-size: var(--k-rl-quiet-size);
+}
+
+body[data-k-layout="rails"] .k-rl-auto summary {
+    font-weight: var(--k-rl-weight-active);
+}
+
+body[data-k-layout="rails"] .k-rl-auto summary span {
+    display: grid;
+    place-items: center;
+    width: 15px;
+    height: 15px;
+    font-size: 10px;
+    line-height: 1;
+    border-radius: 50%;
+    border: 1px solid currentColor;
+}
+
+body[data-k-layout="rails"] .k-rl-auto[open] summary span {
+    color: var(--k-select);
+}
+
+body[data-k-layout="rails"] .k-rl-row--folder .k-rl-icon:not(.k-rl-chev) {
+    color: var(--k-accent);
+}
+
+body[data-k-layout="rails"] .k-rl-auto p {
+    margin: 0 8px 8px;
+    color: var(--k-text-dim);
+    line-height: 1.5;
+}
+
+/* A top-layer dialog keeps search and selection independent of the rail's scroll. */
+body[data-k-layout="rails"] .k-rl-editor {
+    box-sizing: border-box;
+    width: min(440px, 94dvw);
+    max-height: 94dvh;
+    margin: auto;
+    padding: 20px;
+    color: var(--k-text);
+    background: var(--k-surface);
+    border: 1px solid var(--k-border);
+    border-radius: var(--k-radius-xl);
+    box-shadow: var(--k-elev-4);
+    font: 13px/1.45 var(--k-font-ui);
+    overflow-wrap: anywhere;
+}
+
+body[data-k-layout="rails"] .k-rl-editor::backdrop {
+    background: color-mix(in srgb, var(--k-scrim) 54%, transparent);
+}
+
+body[data-k-layout="rails"] .k-rl-editor form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    margin: 0;
+}
+
+body[data-k-layout="rails"] .k-rl-editor h2 {
+    margin: 0;
+    color: var(--k-text-strong);
+    font-size: 18px;
+}
+
+body[data-k-layout="rails"] .k-rl-editor p {
+    margin: 0;
+    color: var(--k-text-dim);
+}
+
+body[data-k-layout="rails"] .k-rl-editor input:not([type="checkbox"]),
+body[data-k-layout="rails"] .k-rl-editor button {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 8px 12px;
+    min-height: 38px;
+    border: 1px solid var(--k-control-border);
+    border-radius: var(--k-radius-md);
+    color: var(--k-control-text);
+    background: var(--k-control-bg);
+    font: inherit;
+}
+
+body[data-k-layout="rails"] .k-rl-editor input:not([type="checkbox"]) {
+    width: 100%;
+    font-size: 16px;
+}
+
+body[data-k-layout="rails"] .k-rl-filter {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+body[data-k-layout="rails"] .k-rl-filter output {
+    flex: none;
+    font-size: 12px;
+    color: var(--k-text-dim);
+}
+
+body[data-k-layout="rails"] .k-rl-editor .k-rl-filter input[type="search"] {
+    min-width: 0;
+    font-size: 13px;
+}
+
+body[data-k-layout="rails"] .k-rl-editor :is(button, input):focus-visible {
+    outline: 2px solid var(--k-select);
+    outline-offset: 1px;
+}
+
+body[data-k-layout="rails"] .k-rl-choices {
+    max-height: min(340px, 40dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+body[data-k-layout="rails"] .k-rl-choices label:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    margin-block: 2px;
+    padding: 7px 10px;
+    cursor: pointer;
+    border-radius: var(--k-radius-md);
+}
+
+body[data-k-layout="rails"] .k-rl-choices input {
+    flex: none;
+    margin: 0;
+    accent-color: var(--k-select);
+}
+
+body[data-k-layout="rails"] .k-rl-choices small {
+    display: block;
+    color: var(--k-text-dim);
+    font-size: 12px;
+}
+
+body[data-k-layout="rails"] .k-rl-choices label:hover,
+body[data-k-layout="rails"] .k-rl-choices label:focus-within,
+body[data-k-layout="rails"] .k-rl-editor button:hover,
+body[data-k-layout="rails"] .k-rl-editor button:focus-visible {
+    background: var(--k-ghost-hover);
+}
+
+body[data-k-layout="rails"] .k-rl-choices label:has(:checked) {
+    background: var(--k-control-on-bg);
+    color: var(--k-control-on-text);
+}
+
+body[data-k-layout="rails"] .k-rl-editor footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--k-border);
+}
+
+body[data-k-layout="rails"] .k-rl-editor button {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+body[data-k-layout="rails"] .k-rl-editor .k-rl-remove {
+    color: var(--k-danger);
+    border-color: transparent;
+    margin-right: auto;
+}
+
+body[data-k-layout="rails"] .k-rl-editor button[type="submit"] {
+    background: var(--k-primary-bg, var(--k-select));
+    color: var(--k-primary-text, var(--k-surface));
+    border-color: transparent;
+}
+
+body[data-k-layout="rails"] .k-rl-editor button[type="submit"]:hover,
+body[data-k-layout="rails"] .k-rl-editor button[type="submit"]:focus-visible {
+    background: var(--k-primary-hover-bg, var(--k-select-bright));
 }
 
 /* ── Inline rename ─────────────────────────────────────────────────────────────
@@ -1378,6 +1697,10 @@ body[data-k-layout="rails"] k-persona-menu .k-pm__glyph--chevron {
    ═══════════════════════════════════════════════════════════════════════════ */
 
 @media (prefers-reduced-motion: reduce) {
+    body[data-k-layout="rails"] .k-rl-chev,
+    body[data-k-layout="rails"] .k-rl-forks,
+    body[data-k-layout="rails"] .k-rl-crow,
+    body[data-k-layout="rails"] .k-rl-crow-acts,
     body[data-k-layout="rails"] .k-rl-row,
     body[data-k-layout="rails"] .k-rl-chip,
     body[data-k-layout="rails"] .k-rl-glyph,

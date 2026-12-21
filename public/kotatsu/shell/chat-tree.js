@@ -1,17 +1,21 @@
 /**
  * The left rail's Chats section, v2: the shape of a character's (or a scene's) chat list.
  *
- * Three things the flat list of chat files does not say on its own:
+ * Things the flat list of chat files does not say on its own:
  *   1. Branches fold under their parent (`foldBranches`). Core names a branch `<parent> - Branch #N`
  *      (bookmarks.js `buildBranchName`: a branch of a branch strips the old suffix first, so every
  *      branch of a family is named after the family's ROOT). A chat named that way whose parent is
- *      in the list rides under the parent as an offshoot instead of taking a row of its own.
+ *      in the list rides under the parent as an offshoot. A renamed branch that still
+ *      opens with the family's name (`<parent> - the river path`) uses its saved link; one given a
+ *      name of its own is a chat of its own.
  *   2. Pins (`splitPins`, `withPin`, `renamePin`): a shelf of chosen chats above everything else,
  *      kept in `power_user.kotatsu_chat_pins = { [ownerKey]: string[] }`.
  *   3. Folders from names (`buildFolders`): names are split on " - " (the only separator, after the
  *      branch suffix comes off) and any prefix two or more chats share becomes a folder, recursively.
  *      A stamped name (`Hana Kurogane - 2026-10-08@15h17m40s600ms`, `chat-label.js`) never splits:
  *      every core-named chat would otherwise land in one folder named after the character.
+ *   4. Manual folders take priority over names. Only the root id is assigned, so new branches
+ *      come along automatically and removing a folder never touches a file.
  *
  * Pure: no DOM, no core imports. Unit-tested under node (tests/chat-tree.test.js).
  */
@@ -63,6 +67,7 @@ export const LOOSE_KEY = '\u0000loose';
 /**
  * @template {TreeRow} T
  * @typedef {object} FolderNode
+ * @property {boolean} [manual] User-created, even if empty.
  * @property {string} key Stable id for open/closed state: the path joined with " - " (a segment can
  *   never contain the separator, so this is unambiguous).
  * @property {string} name The folder's own segment.
@@ -138,20 +143,36 @@ function byRecency(list) {
 }
 
 /**
+ * Decide which links can group named chats. Checkpoints also carry main_chat, so leave
+ * bookmark targets and both generations of checkpoint names alone. A content match
+ * by itself is too weak to move a custom name out of the reader's folders.
+ * @param {string} child
+ * @param {string|undefined} via
+ * @param {ReadonlyArray<{name: string}>} [checkpoints] The parent's bookmark targets.
+ * @returns {boolean}
+ */
+export function isBranchLink(child, via, checkpoints = []) {
+    if (branchParentName(child) !== null) return true;
+    return via === 'header'
+        && !/(?:^Checkpoint #\d+ - | - Checkpoint #\d+$)/.test(child)
+        && !(Array.isArray(checkpoints) && checkpoints.some(mark => mark?.name === child));
+}
+
+/**
  * Folds branches under their parent.
  *
  * A row folds when its name is `<parent> - Branch #N` and `<parent>` is in the list. When the named
  * parent is NOT in the list (renamed through the healing path, which re-points the children's
- * `main_chat` but cannot rename them), `parentOf` — the branch tree's child → parent links — may
- * name the real one. Parentage is followed to the top, so a branch of a branch lands under the
+ * `main_chat` but cannot rename them), or when the branch itself was renamed but kept the
+ * family's name up front (`<parent> - the river path`), `parentOf` can name the real one. A branch
+ * renamed to something else entirely stays a row of its own. Parentage is followed to the top, so a branch of a branch lands under the
  * family's root, one level deep. A chat in `keepTop` (a pinned chat) never folds: it is a row of its
  * own, and its parent does not count it.
  *
  * @template {TreeRow} T
  * @param {T[]} rows
  * @param {object} [options]
- * @param {ReadonlyMap<string, string>} [options.parentOf] Child id → parent id (branch tree edges).
- *   Consulted only for chats whose own name is a branch name.
+ * @param {ReadonlyMap<string, string>} [options.parentOf] Child id → parent id, filtered by isBranchLink.
  * @param {ReadonlySet<string>} [options.keepTop] Ids that never fold.
  * @returns {Thread<T>[]} Top-level threads, newest activity first.
  */
@@ -168,11 +189,16 @@ export function foldBranches(rows, { parentOf = undefined, keepTop = undefined }
     const directParent = (row) => {
         if (keepTop?.has(row.id)) return null;
         const named = branchParentName(row.title);
-        if (named === null) return null;
-        if (named !== row.id && byId.has(named)) return named;
+        if (named && named !== row.id && byId.has(named)) return named;
         const linked = parentOf?.get(row.id);
-        if (linked && linked !== row.id && byId.has(linked)) return linked;
-        return null;
+        if (!linked || linked === row.id || !byId.has(linked)) return null;
+        // A core-named branch follows its link (its named parent was renamed away). A renamed
+        // branch follows it only while its name still opens with the family's name: one that was
+        // given a name of its own is a chat of its own, free to sit in any folder.
+        if (named !== null) return linked;
+        const parentTitle = /** @type {T} */ (byId.get(linked)).title;
+        const family = branchParentName(parentTitle) ?? parentTitle;
+        return row.title.startsWith(family + ' - ') ? linked : null;
     };
 
     /** @type {Map<string, string>} child id → the top of its family */
@@ -228,20 +254,95 @@ export function splitPins(threads, pinIds) {
 }
 
 /**
- * Folders from names.
+ * @typedef {{name: string, ids: string[]}} ManualFolder
+ */
+
+/** @param {string} name A manual folder never shares disclosure state with a name prefix. */
+export function manualKey(name) {
+    return '\u0000manual:' + name;
+}
+
+/**
+ * Read one owner's settings, keeping only the first assignment of each chat.
+ * @param {unknown} store
+ * @param {string} owner
+ * @returns {ManualFolder[]}
+ */
+export function manualFolders(store, owner) {
+    if (!owner || !store || typeof store !== 'object') return [];
+    const list = /** @type {Record<string, unknown>} */ (store)[owner];
+    if (!Array.isArray(list)) return [];
+    const names = new Set();
+    const assigned = new Set();
+    const folders = [];
+    for (const entry of list) {
+        const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
+        if (!name || names.has(name.toLowerCase()) || !Array.isArray(entry.ids)) continue;
+        names.add(name.toLowerCase());
+        const ids = [];
+        for (const id of entry.ids) {
+            if (typeof id !== 'string' || !id || assigned.has(id)) continue;
+            assigned.add(id);
+            ids.push(id);
+        }
+        folders.push({ name, ids });
+    }
+    return folders;
+}
+
+/**
+ * Replace one folder, moving its selected chats out of any other manual folders.
+ * @param {ManualFolder[]} folders
+ * @param {string} previous Empty for a new folder.
+ * @param {ManualFolder|null} next Null removes the folder only.
+ * @returns {ManualFolder[]}
+ */
+export function editFolder(folders, previous, next) {
+    const moved = new Set(next?.ids);
+    const result = [];
+    for (const folder of folders) {
+        if (folder.name === previous) {
+            if (next) result.push(next);
+        } else {
+            result.push({ name: folder.name, ids: folder.ids.filter(id => !moved.has(id)) });
+        }
+    }
+    if (next && !previous) result.push(next);
+    return result;
+}
+
+/**
+ * Manual folders first, then folders from the remaining names.
  * @template {TreeRow} T
  * @param {Thread<T>[]} threads Top-level threads (`foldBranches`, pins already taken out).
  * @param {object} [options]
+ * @param {ManualFolder[]} [options.manual] Unique assignments from manualFolders.
  * @param {(title: string) => boolean} [options.isStamped] True for a core-stamped name, which never
  *   splits. Defaults to `chatLabel(title).stamped`.
  * @returns {FolderTree<T>}
  */
-export function buildFolders(threads, { isStamped = title => chatLabel(title).stamped } = {}) {
+export function buildFolders(threads, { isStamped = title => chatLabel(title).stamped, manual = [] } = {}) {
+    const byId = new Map(threads.map(thread => [thread.row.id, thread]));
+    /** @type {FolderNode<T>[]} */
+    const custom = manual.map(({ name, ids }) => {
+        const members = [];
+        for (const id of ids) {
+            const thread = byId.get(id);
+            if (!thread) continue;
+            byId.delete(id);
+            members.push(thread);
+        }
+        return {
+            manual: true, key: manualKey(name), name, path: [name],
+            count: chatCount(members), lastMs: newestMs(members),
+            items: byRecency(members).map(thread => ({ kind: 'chat', thread, label: '' })),
+        };
+    });
     /** @type {Thread<T>[]} */
     const loose = [];
     /** @type {Array<{ thread: Thread<T>, path: string[] }>} */
     const pathed = [];
-    for (const thread of threads) {
+    for (const thread of byId.values()) {
         if (isStamped(thread.row.title)) loose.push(thread);
         else pathed.push({ thread, path: namePath(thread.row.title) });
     }
@@ -252,7 +353,7 @@ export function buildFolders(threads, { isStamped = title => chatLabel(title).st
         if (item.kind === 'folder') folders.push(item.folder);
         else loose.push(item.thread);
     }
-    return { folders: byRecency(folders), loose: byRecency(loose) };
+    return { folders: [...custom, ...byRecency(folders)], loose: byRecency(loose) };
 }
 
 /**

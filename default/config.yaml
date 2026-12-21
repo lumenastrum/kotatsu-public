@@ -170,6 +170,9 @@ privateAddressWhitelist:
   allowedRanges:
     - '127.0.0.0/8'      # Loopback (IPv4)
     - '::1/128'          # Loopback (IPv6)
+    ## Add the ranges of the networks your own backends are on, for example:
+    # - '192.168.0.0/16'   # Home network
+    # - '100.64.0.0/10'    # Tailscale and other overlay networks
 
 # User session timeout *in seconds* (defaults to 24 hours).
 ## Set to a positive number to expire session after a certain time of inactivity
@@ -209,6 +212,12 @@ forwardedHeaders:
   xForwardedFor: true
   # CF-Connecting-IP header (used by Cloudflare Tunnels)
   cfConnectingIp: false
+
+# -- UPLOAD CONFIGURATION --
+uploads:
+  # Maximum size of a single uploaded file in megabytes (character cards, images, archives, audio).
+  # Larger uploads are rejected. Set to 0 for no limit.
+  maxFileSizeMb: 500
 
 ## BACKUP CONFIGURATION
 backups:
@@ -275,9 +284,8 @@ cacheBuster:
 allowKeysExposure: false
 # Skip new default content checks
 skipContentCheck: false
-# Allowed hosts for card downloads
+# Allowed hosts for card and asset downloads. Redirects are only followed to hosts on this list.
 whitelistImportDomains:
-  - localhost
   - cdn.discordapp.com
   - files.catbox.moe
   - raw.githubusercontent.com
@@ -395,10 +403,12 @@ kotatsu:
     port: 5107
     defaultModel: claude-sonnet-5-5
     models:
+      - claude-sonnet-5-6
       - claude-sonnet-5-5
       - claude-sonnet-4-6
       - claude-fable-5-2
       - claude-fable-5-1
+      - claude-opus-5-6
       - claude-opus-5-5
       - claude-opus-5
       - claude-sonnet-5
@@ -408,6 +418,7 @@ kotatsu:
       - claude-opus-4-6
       - claude-opus-4-5
       - claude-sonnet-4-5
+      - claude-haiku-5-5
       - claude-haiku-4-5
     # Reuse a Claude Code session per chat so the prompt prefix stays cached.
     resumeHistory: true

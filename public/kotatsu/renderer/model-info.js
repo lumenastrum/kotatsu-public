@@ -124,7 +124,7 @@ function escapeHtml(text) {
 
 /**
  * @param {MouseEvent} event Delegated click.
- * @returns {void}
+ * @returns {Promise<void>}
  */
 async function onChatClick(event) {
     const target = /** @type {Element|null} */ (event.target);

@@ -63,16 +63,26 @@ function collectErrorDetails(error, seen = new Set()) {
     return [...new Set(parts)];
 }
 
+/** The variable that says whose login the CLI reads on this OS. */
+const HOME_VAR = process.platform === 'win32' ? 'USERPROFILE' : 'HOME';
+
 /**
  * Renders an SDK failure, pointing at the login that actually owns the subscription.
+ * The hint names this OS's account and home variable (a Mac was told about Windows
+ * accounts and USERPROFILE until the Skydive smoke test, 2026-12-15).
  * @param {unknown} error The thrown value
+ * @param {NodeJS.Platform} [platform] OS to word the hint for (tests pass one)
+ * @param {NodeJS.ProcessEnv} [env] Environment to read the home variable from
  * @returns {string} Human-readable message
  */
-export function formatClaudeError(error) {
+export function formatClaudeError(error, platform = process.platform, env = process.env) {
     const details = collectErrorDetails(error);
     const message = details.length ? details.join(' | ') : String(error);
     if (/Claude Code request failed|authentication|not logged in|oauth/i.test(message)) {
-        return `${message}. Confirm \`claude auth login\` was run by the same Windows account as Kotatsu. USERPROFILE=${process.env.USERPROFILE ?? 'unset'}.`;
+        const windows = platform === 'win32';
+        const account = windows ? 'Windows account' : platform === 'darwin' ? 'macOS user' : 'user account';
+        const homeVar = windows ? 'USERPROFILE' : 'HOME';
+        return `${message}. Run \`claude auth login\` in a terminal, signed in as the same ${account} that runs Kotatsu, then send again. ${homeVar}=${env[homeVar] ?? 'unset'}.`;
     }
     return message;
 }
@@ -114,7 +124,7 @@ export function isClaudeAdaptiveModel(model) {
     const normalized = model.toLowerCase();
     return (
         /claude-opus-4-(?:[7-9]|\d{2,})/.test(normalized)
-        || /claude-(?:opus|sonnet)-5(?:$|[-.])/.test(normalized)
+        || /claude-(?:opus|sonnet|haiku)-5(?:$|[-.])/.test(normalized)
         || normalized.includes('claude-fable-5')
         || normalized.includes('claude-mythos-5')
     );
@@ -223,7 +233,7 @@ export function buildSdkOptions({ body, config, model, abortController, selectio
         options.effort = wantedOff && !body.reasoning_effort
             ? 'low'
             : normalizeEffort(body.reasoning_effort, config.reasoningEffort);
-    } else if (thinking === 'disabled' && /claude-(?:opus|sonnet)-5(?:$|[-.])/i.test(model)) {
+    } else if (thinking === 'disabled' && /claude-(?:opus|sonnet|haiku)-5(?:$|[-.])/i.test(model)) {
         options.thinking = { type: 'disabled' };
     }
 
@@ -394,7 +404,7 @@ export function createClaudeRunner({
 
         if (!emittedText) {
             throw new Error(
-                `Claude subscription returned no content (model=${model}, success=${success}, USERPROFILE=${process.env.USERPROFILE ?? 'unset'}).`,
+                `Claude subscription returned no content (model=${model}, success=${success}, ${HOME_VAR}=${process.env[HOME_VAR] ?? 'unset'}).`,
             );
         }
         if (actualModels.length && !actualModels.includes(model)) {

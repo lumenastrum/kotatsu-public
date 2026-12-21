@@ -1113,9 +1113,33 @@ body[data-k-layout="rails"] .k-set-row:has(> .k-set-control > .k-set-slot > [sty
    child. Scoping to the PANEL's row list instead is shape-independent: `#smooth_streaming` can
    only be inside a `.k-set-rows` while the Streaming tab is holding it, and its two dependants
    are the only ids named. */
-body[data-k-layout="rails"] .k-set-rows:has(#smooth_streaming:not(:checked)) .k-set-row:is([data-k-set-entry="smooth_streaming_no_think"],
+body[data-k-layout="rails"] k-settings-modal:not([data-searching]) .k-set-rows:has(#smooth_streaming:not(:checked)) .k-set-row:is([data-k-set-entry="smooth_streaming_no_think"],
     [data-k-set-entry="smooth_streaming_speed"]) {
     display: none;
+}
+
+/* …except while a search runs. Search counts a gated dependant as a match (it IS one), so hiding
+   it too made the tab pill say 5 over 3 visible rows, and a search for "streaming speed" land on
+   an empty-looking panel with no hint why (Skydive's settings smoke test, 2026-12-15). During a
+   search the matched dependant stays in place, dimmed, its inputs out of reach (visibility, so
+   they leave the tab order too), with the reason under it. `[hidden]` rows — not matched — keep
+   their own `display: none` above; this rule only ever reaches rows the search chose to show. */
+body[data-k-layout="rails"] k-settings-modal[data-searching] .k-set-rows:has(#smooth_streaming:not(:checked)) .k-set-row:is([data-k-set-entry="smooth_streaming_no_think"],
+    [data-k-set-entry="smooth_streaming_speed"]):not([hidden]) {
+    opacity: 0.55;
+}
+
+body[data-k-layout="rails"] k-settings-modal[data-searching] .k-set-rows:has(#smooth_streaming:not(:checked)) .k-set-row:is([data-k-set-entry="smooth_streaming_no_think"],
+    [data-k-set-entry="smooth_streaming_speed"]):not([hidden]) :is(input, select, textarea, button, .range-block-counter) {
+    visibility: hidden;
+}
+
+body[data-k-layout="rails"] k-settings-modal[data-searching] .k-set-rows:has(#smooth_streaming:not(:checked)) .k-set-row:is([data-k-set-entry="smooth_streaming_no_think"],
+    [data-k-set-entry="smooth_streaming_speed"]):not([hidden])::after {
+    content: "Turn on Smooth Streaming to use this.";
+    flex-basis: 100%;
+    color: var(--k-text-faint);
+    font-size: var(--k-set-hint-size);
 }
 
 /* ── the two native strips: layout, and rail collapse ───────────────────────
@@ -1447,4 +1471,21 @@ body[data-k-layout="rails"] .k-set-block .inline-drawer {
         border-radius: 0;
         overflow: visible;
     }
+}
+
+/* ── toasts leave the header while settings is open ─────────────────────────
+   Every top toast position lands on this sheet's own header: top-center over the search field,
+   top-right over the close button. A toast pauses while hovered and lingers `extendedTimeOut`
+   (10s) after the pointer leaves, so one that fires mid-settings (Persona Changed, after a
+   rename) parks over the next thing a user reaches for. Skydive's settings smoke test
+   (2026-12-15) read it as stuck. While the modal is mounted, top toasts drop to the bottom edge;
+   the moment it closes the rule stops matching and the user's chosen position is back.
+
+   Child combinators on both sides on purpose: `k-settings-modal` is appended to `<body>`
+   (openSettings), and a container core has moved INSIDE a popup dialog belongs to
+   css/popup.css, as css/shell-panels.css:290 already reasons. */
+body[data-k-layout="rails"]:has(> k-settings-modal) > #toast-container:is(.toast-top-center, .toast-top-left, .toast-top-right, .toast-top-full-width) {
+    top: auto;
+    bottom: calc(var(--toast-edge) + env(safe-area-inset-bottom, 0px));
+    margin-top: 0;
 }

@@ -43,6 +43,7 @@ import {
     renameCharacter,
     renameChat,
     saveChatConditional,
+    setChatSavesPaused,
     saveSettings,
     saveSettingsDebounced,
     selectCharacterById,
@@ -76,7 +77,7 @@ import { user_avatar } from './personas.js';
 import { addEphemeralStoppingString, chat_styles, context_presets, flushEphemeralStoppingStrings, playMessageSound, power_user } from './power-user.js';
 import { SERVER_INPUTS, textgen_types, textgenerationwebui_settings } from './textgen-settings.js';
 import { decodeTextTokens, getAvailableTokenizers, getFriendlyTokenizerName, getTextTokens, getTokenCountAsync, selectTokenizer } from './tokenizers.js';
-import { debounce, delay, equalsIgnoreCaseAndAccents, findChar, getCharIndex, isFalseBoolean, isTrueBoolean, onlyUnique, regexFromString, showFontAwesomePicker, stringToRange, trimToEndSentence, trimToStartSentence, waitUntilCondition } from './utils.js';
+import { debounce, delay, equalsIgnoreCaseAndAccents, escapeHtml, findChar, getCharIndex, isFalseBoolean, isTrueBoolean, onlyUnique, regexFromString, showFontAwesomePicker, stringToRange, trimToEndSentence, trimToStartSentence, waitUntilCondition } from './utils.js';
 import { registerVariableCommands, resolveVariable } from './variables.js';
 import { registerActionLoaderSlashCommands } from './action-loader-slashcommands.js';
 import { background_settings } from './backgrounds.js';
@@ -4685,7 +4686,15 @@ async function deleteSwipeCallback(_, arg) {
     return String(newSwipeId);
 }
 
+/** Set while an /ask runs. A second one would select its character while the first one's is still selected. */
+let isAskRunning = false;
+
 async function askCharacter(args, text) {
+    if (isAskRunning) {
+        toastr.warning(t`Wait for the running /ask command to finish.`);
+        return '';
+    }
+
     // Prevent generate recursion
     $('#send_textarea').val('')[0].dispatchEvent(new Event('input', { bubbles: true }));
 
@@ -4711,7 +4720,25 @@ async function askCharacter(args, text) {
     }
 
     const chId = getCharIndex(character);
+    isAskRunning = true;
 
+    try {
+        return await askSelectedCharacter(args, text, prevChId, character, chId);
+    } finally {
+        isAskRunning = false;
+    }
+}
+
+/**
+ * Selects the character for a moment, generates its reply in the current chat, then selects the previous character again.
+ * @param {object} args The /ask arguments
+ * @param {string} text The message to send first, if any
+ * @param {string|undefined} prevChId The character selected before
+ * @param {object} character The character to ask
+ * @param {number} chId Its index
+ * @returns {Promise<string>} The /ask result
+ */
+async function askSelectedCharacter(args, text, prevChId, character, chId) {
     if (text) {
         const mesText = getRegexedString(text.trim(), regex_placement.SLASH_COMMAND);
         // Sending a message implicitly saves the chat, so this needs to be done before changing the character
@@ -4719,7 +4746,9 @@ async function askCharacter(args, text) {
         await sendMessageAsUser(mesText, '');
     }
 
-    // Override character and send a user message
+    // Override character and send a user message. Until the previous character is selected again,
+    // a save would write this chat into the asked character's chat file.
+    setChatSavesPaused(true);
     setCharacterId(String(chId));
 
     const { name, force_avatar, original_avatar } = getNameAndAvatarForMessage(character, args?.name);
@@ -4728,6 +4757,7 @@ async function askCharacter(args, text) {
 
     const restoreCharacter = () => {
         if (String(this_chid) !== String(chId)) {
+            setChatSavesPaused(false);
             return;
         }
 
@@ -4738,6 +4768,7 @@ async function askCharacter(args, text) {
             setCharacterId(undefined);
             setCharacterName(neutralCharacterName);
         }
+        setChatSavesPaused(false);
 
         // Only force the new avatar if the character name is the same
         // This skips if an error was fired
@@ -4750,15 +4781,23 @@ async function askCharacter(args, text) {
 
     let askResult = '';
 
+    const onMessageReceived = () => {
+        eventSource.removeListener(event_types.MESSAGE_RECEIVED, onMessageReceived);
+        restoreCharacter();
+    };
+
     // Run generate and restore previous character
     try {
-        eventSource.once(event_types.MESSAGE_RECEIVED, restoreCharacter);
+        eventSource.on(event_types.MESSAGE_RECEIVED, onMessageReceived);
         toastr.info(t`Asking ${name} something...`);
         askResult = await Generate('normal');
     } catch (error) {
-        restoreCharacter();
         console.error('Error running /ask command', error);
     } finally {
+        // Generate can also return without a reply, for example with no API connected. The previous character
+        // must be selected again then too, and the listener must not fire on a later, unrelated message.
+        eventSource.removeListener(event_types.MESSAGE_RECEIVED, onMessageReceived);
+        restoreCharacter();
         if (String(this_chid) === String(prevChId)) {
             await saveChatConditional();
         } else {
@@ -4767,6 +4806,11 @@ async function askCharacter(args, text) {
     }
 
     const message = askResult ? chat[chat.length - 1] : null;
+
+    // No reply, for example when the generation was stopped: return nothing instead of failing on the missing message.
+    if (!message) {
+        return '';
+    }
 
     return await slashCommandReturnHelper.doReturn(args.return ?? 'pipe', message, { objectToStringFunc: x => x.mes });
 }
@@ -6955,9 +6999,9 @@ export async function executeSlashCommandsOnChatInput(text, options = {}) {
                 /**@type {SlashCommandExecutionError}*/
                 const ex = e;
                 const toast = `
-                    <div>${ex.message}</div>
+                    <div>${escapeHtml(ex.message)}</div>
                     <div>${t`Line`}: ${ex.line} ${t`Column`}: ${ex.column}</div>
-                    <pre style="text-align:left;">${ex.hint}</pre>
+                    <pre style="text-align:left;">${escapeHtml(ex.hint)}</pre>
                     `;
                 const clickHint = `<p>${t`Click to see details`}</p>`;
                 toastr.error(
@@ -7012,9 +7056,9 @@ async function executeSlashCommandsWithOptions(text, options = {}) {
             /**@type {SlashCommandParserError}*/
             const ex = e;
             const toast = `
-                <div>${ex.message}</div>
+                <div>${escapeHtml(ex.message)}</div>
                 <div>${t`Line`}: ${ex.line} ${t`Column`}: ${ex.column}</div>
-                <pre style="text-align:left;">${ex.hint}</pre>
+                <pre style="text-align:left;">${escapeHtml(ex.hint)}</pre>
                 `;
             const clickHint = `<p>${t`Click to see details`}</p>`;
             toastr.error(
@@ -7042,9 +7086,9 @@ async function executeSlashCommandsWithOptions(text, options = {}) {
                 /**@type {SlashCommandExecutionError}*/
                 const ex = e;
                 const toast = `
-                    <div>${ex.message}</div>
+                    <div>${escapeHtml(ex.message)}</div>
                     <div>Line: ${ex.line} Column: ${ex.column}</div>
-                    <pre style="text-align:left;">${ex.hint}</pre>
+                    <pre style="text-align:left;">${escapeHtml(ex.hint)}</pre>
                     `;
                 const clickHint = '<p>Click to see details</p>';
                 toastr.error(

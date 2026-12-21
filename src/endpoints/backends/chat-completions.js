@@ -33,6 +33,7 @@ import {
     color,
     trimTrailingSlash,
     flattenSchema,
+    isValidHostLabel,
 } from '../../util.js';
 import {
     convertClaudeMessages,
@@ -298,8 +299,8 @@ async function sendClaudeRequest(request, response) {
         const convertedPrompt = convertClaudeMessages(request.body.messages, request.body.assistant_prefill, useSystemPrompt, useTools, getPromptNames(request));
         // Unanchored to also match prefixed ids passed through proxies, e.g. 'anthropic/claude-fable-5'
         const isFableModel = /claude-fable/.test(request.body.model);
-        const useNativeJsonOutput = /claude-(fable-5-[12]|mythos-5-[12]|opus-5-5|sonnet-5-5)/.test(request.body.model);
-        const isClaude5Model = /claude-(opus-5|sonnet-5)/.test(request.body.model);
+        const useNativeJsonOutput = /claude-(fable-5-[12]|mythos-5-[12]|opus-5-[56]|sonnet-5-[56]|haiku-5-5)/.test(request.body.model);
+        const isClaude5Model = /claude-(opus-5|sonnet-5|haiku-5)/.test(request.body.model);
         const useThinking = /^claude-(3-7|opus-4|sonnet-4|haiku-4-5|opus-4-5|opus-4-6|sonnet-4-6|opus-4-7)/.test(request.body.model) || isFableModel || isClaude5Model;
         const useWebSearch = (/^claude-(3-5|3-7|opus-4|sonnet-4|haiku-4-5|opus-4-5|opus-4-6|sonnet-4-6|opus-4-7)/.test(request.body.model) || isFableModel || isClaude5Model) && Boolean(request.body.enable_web_search);
         const isLimitedSampling = /^claude-(opus-4-1|sonnet-4-5|haiku-4-5|opus-4-5|opus-4-6|sonnet-4-6)/.test(request.body.model);
@@ -347,7 +348,7 @@ async function sendClaudeRequest(request, response) {
             }
         }
 
-        // Fable 5.1/5.2, Opus 5.5 and Sonnet 5.5 reject forced tools, but support native JSON outputs.
+        // Fable 5.1/5.2 and Opus/Sonnet 5.5 and 5.6 reject forced tools, but support native JSON outputs. Haiku 5.5 supports them too.
         if (request.body.json_schema) {
             if (useNativeJsonOutput) {
                 requestBody.output_config = {
@@ -576,7 +577,7 @@ async function sendMakerSuiteRequest(request, response) {
             'gemini-3.1-flash-image',
         ];
 
-        const isThinkingConfigModel = m => (/^gemini-2.5-(flash|pro)/.test(m) && !/-image(-preview)?$/.test(m)) || (/^gemini-3[.\d]*-(flash|pro)/.test(m)) || (/^gemini-4-(?:argon|carbon|hydrogen|neon)/.test(m));
+        const isThinkingConfigModel = m => (/^gemini-2.5-(flash|pro)/.test(m) && !/-image(-preview)?$/.test(m)) || (/^gemini-3[.\d]*-(flash|pro)/.test(m)) || (/^gemini-(?:4-(?:argon|carbon|hydrogen|neon|helium)|helium)/.test(m));
         const isImageSizeModel = m => /^gemini-3/.test(m);
         // https://ai.google.dev/gemini-api/docs/latest-model#api-changes-and-parameter-updates
         const noSamplingModel = /gemini-3\.[678]-flash|gemini-3\.5-flash-lite/.test(model);
@@ -742,6 +743,10 @@ async function sendMakerSuiteRequest(request, response) {
                 // For Express mode (API key authentication), use the key parameter
                 const keyParam = authHeader.replace('Bearer ', '');
                 const region = request.body.vertexai_region || 'us-central1';
+                if (!isValidHostLabel(region)) {
+                    console.warn('Vertex AI region is not valid');
+                    return response.status(400).send({ error: true });
+                }
                 const projectId = request.body.vertexai_express_project_id;
                 const baseUrl = region === 'global'
                     ? 'https://aiplatform.googleapis.com'
@@ -767,6 +772,10 @@ async function sendMakerSuiteRequest(request, response) {
                     return response.status(400).send({ error: true });
                 }
                 const region = request.body.vertexai_region || 'us-central1';
+                if (!isValidHostLabel(region)) {
+                    console.warn('Vertex AI region is not valid');
+                    return response.status(400).send({ error: true });
+                }
                 // Handle global region differently - no region prefix in hostname
                 if (region === 'global') {
                     url = `https://aiplatform.googleapis.com/v1/projects/${projectId}/locations/${region}/publishers/google/models/${model}:${responseType}${stream ? '?alt=sse' : ''}`;
@@ -1706,6 +1715,12 @@ async function sendMinimaxRequest(request, response) {
             ...bodyParams,
         };
 
+        // KOTATSU-PATCH 2026-12-21: M4 has no sampling controls (temperature 1 and top_p 0.95 are fixed, per MiniMax's docs)
+        if (/^MiniMax-M4/.test(request.body.model)) {
+            delete requestBody.temperature;
+            delete requestBody.top_p;
+        }
+
         const config = {
             method: 'POST',
             headers: {
@@ -2431,7 +2446,7 @@ router.post('/generate', async function (request, response) {
                 };
             }
 
-            const isClaude = /^anthropic\/claude/.test(request.body.model);
+            const isClaude = /^~?anthropic\/claude/.test(request.body.model); // "~" marks the "latest" aliases
             const isGemini = /google\/gemini/.test(request.body.model);
             const isCacheableGemini = isGemini && await isOpenRouterModelCacheable(request.body.model);
             // KOTATSU-PATCH (prompt cache v0): on unless kotatsu.promptCache is false.

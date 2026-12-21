@@ -82,6 +82,7 @@ import { loadSceneChats, openSceneChat, renameSceneChat } from '../../groups/sce
 import { OPEN_SCENE_STUDIO_EVENT } from '../../groups/doors.js';
 // Side-effect import: defines <k-persona-menu>, rendered in the footer below.
 import './k-persona-menu.js';
+import { openFolderEditor } from './chat-folder-editor.js';
 import { chatLabel, chatLabelText } from '../chat-label.js';
 import { groupByRecency, previewText, rowTime, scenePreviewText } from '../chat-groups.js';
 import {
@@ -90,8 +91,12 @@ import {
     buildFolders,
     chatCount,
     defaultView,
+    editFolder,
     folderKeysOf,
     foldBranches,
+    isBranchLink,
+    manualFolders,
+    manualKey,
     newestMs,
     pinsFor,
     recentWindow,
@@ -462,23 +467,17 @@ const icons = {
             <path d="M6.6 2.25v3.9L4.25 9.25h7.5L9.4 6.15v-3.9" />
             <path d="M8 9.25v4.5" />
         </svg>`,
+    folder: html`
+        <svg class="k-rl-icon" viewBox="0 0 16 16" width="14" height="14" fill="none"
+             stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
+            <path d="M1.5 4a1 1 0 0 1 1-1h4l1.6 2h5.4a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1Z"/>
+        </svg>`,
     /** A folder's disclosure; turned a quarter by CSS when open. */
     chevron: html`
         <svg class="k-rl-icon k-rl-chev" viewBox="0 0 16 16" width="10" height="10" fill="none"
              stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
              aria-hidden="true" focusable="false">
             <path d="M6 3.5 10.5 8 6 12.5" />
-        </svg>`,
-    /** The small branch mark beside a chat with folded branches. */
-    fork: html`
-        <svg class="k-rl-icon" viewBox="0 0 16 16" width="11" height="11" fill="none"
-             stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
-             aria-hidden="true" focusable="false">
-            <circle cx="4" cy="3" r="1.6" />
-            <circle cx="4" cy="13" r="1.6" />
-            <circle cx="12" cy="6" r="1.6" />
-            <path d="M4 4.6v6.8" />
-            <path d="M12 7.6c0 3-8 2-8 4" />
         </svg>`,
     /** A chat that hangs off the row above it — the `via: "header"` link. */
     elbow: html`
@@ -590,10 +589,13 @@ export class KRailLeft extends LitElement {
     /** @type {Map<string, Record<string, boolean>>} Folder open/closed per owner (localStorage-backed). */
     #folderStates = new Map();
 
-    /** @type {Set<string>} `<owner>\0<parent id>` of the threads whose branches are shown. Session-lived. */
+    /** @type {Set<string>} Threads explicitly opened for browsing, independent of the current chat. */
     #openForks = new Set();
 
-    /** `<owner>\0<chat id>` the way to the open chat was last opened for. */
+    /** The current thread opens automatically until manually folded or the reader moves on. */
+    #activeForks = '';
+
+    /** Active path last revealed, including the parent in case the tree arrived after the list. */
     #autoOpened = '';
 
     /**
@@ -603,7 +605,7 @@ export class KRailLeft extends LitElement {
      */
     #modelCache = { chats: null, tree: null, owner: '', pins: '', model: null };
 
-    /** @type {Array<{ type: string, handler: () => void }>} */
+    /** @type {Array<{ type: string, handler: (...args: any[]) => void }>} */
     #subscriptions = [];
 
     constructor() {
@@ -668,6 +670,14 @@ export class KRailLeft extends LitElement {
             this.#subscriptions.push({ type, handler });
             eventSource.on(type, handler);
         }
+        // Both the map and the rail can rename a chat. Use the id that actually landed.
+        const renamed = (/** @type {{avatarId?: string, groupId?: string, oldFileName: string, newFileName: string}} */ event) => {
+            const owner = event?.groupId ? `group:${event.groupId}` : event?.avatarId;
+            if (!owner || typeof event.oldFileName !== 'string' || typeof event.newFileName !== 'string') return;
+            this.#remapChat(owner, event.oldFileName.replace(/\.jsonl$/i, ''), event.newFileName.replace(/\.jsonl$/i, ''));
+        };
+        this.#subscriptions.push({ type: event_types.CHAT_RENAMED, handler: renamed });
+        eventSource.on(event_types.CHAT_RENAMED, renamed);
         // Branch data rides the store's notifications, NOT this component's
         // event loop. The store already listens to the same four chat events,
         // coalesces them behind its own 150 ms debounce and refetches exactly
@@ -1112,17 +1122,14 @@ export class KRailLeft extends LitElement {
         if (selected_group) {
             // Scenes have no branch forest to heal; core's rename is the whole job there
             // (it moves the id inside the record and emits CHAT_RENAMED).
-            const owner = this.#chatsOwner;
             try {
                 await renameSceneChat(fileId, requested);
-                this.#movePin(owner, fileId, requested);
             } catch (error) {
                 console.error('[k-rail-left] scene chat rename failed', error);
                 toastr.warning('Rename failed — the name may already be taken.', 'Kotatsu');
             }
             return;
         }
-        const owner = this.#chatsOwner;
         const finalName = await branchStore.rename(fileId, requested);
         if (finalName === null) {
             // The store logged the cause; the reader just needs to know it
@@ -1130,21 +1137,27 @@ export class KRailLeft extends LitElement {
             toastr.warning('Rename failed — the name may already be taken.', 'Kotatsu');
             return;
         }
-        this.#movePin(owner, fileId, finalName);
     }
 
     /**
-     * A renamed chat keeps its pin (`power_user.kotatsu_chat_pins`).
+     * A renamed chat keeps its pin and manual folder.
      * @param {string} owner Whose chat it was when the rename started.
      * @param {string} oldId
      * @param {string} newId
      * @returns {void}
      */
-    #movePin(owner, oldId, newId) {
+    #remapChat(owner, oldId, newId) {
         if (!owner) return;
         const next = renamePin(power_user.kotatsu_chat_pins, owner, oldId, newId);
+        if (next) power_user.kotatsu_chat_pins = next;
+        const folders = manualFolders(power_user.kotatsu_chat_folders, owner);
+        const folder = folders.find(item => item.ids.includes(oldId));
+        if (folder) {
+            folder.ids = folder.ids.map(id => id === oldId ? newId : id);
+            this.#saveFolders(owner, folders);
+            return;
+        }
         if (!next) return;
-        power_user.kotatsu_chat_pins = next;
         saveSettingsDebounced();
         this.requestUpdate();
     }
@@ -1175,8 +1188,12 @@ export class KRailLeft extends LitElement {
     #onToggleForks(parentId, event) {
         event.stopPropagation();
         const key = `${this.#chatsOwner}\0${parentId}`;
-        if (this.#openForks.has(key)) this.#openForks.delete(key);
-        else this.#openForks.add(key);
+        if (this.#activeForks === key || this.#openForks.has(key)) {
+            if (this.#activeForks === key) this.#activeForks = '';
+            this.#openForks.delete(key);
+        } else {
+            this.#openForks.add(key);
+        }
         this.requestUpdate();
     }
 
@@ -1213,9 +1230,10 @@ export class KRailLeft extends LitElement {
      * @returns {Record<string, boolean>}
      */
     #folderState(owner) {
-        let state = this.#folderStates.get(owner);
-        if (state) return state;
-        state = {};
+        const saved = this.#folderStates.get(owner);
+        if (saved) return saved;
+        /** @type {Record<string, boolean>} */
+        const state = Object.create(null);
         try {
             const parsed = JSON.parse(readLocal(CHAT_FOLDERS_KEY + owner) ?? '{}');
             if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -1244,6 +1262,29 @@ export class KRailLeft extends LitElement {
     }
 
     /**
+     * @param {string} owner
+     * @param {import('../chat-tree.js').ManualFolder[]} folders
+     */
+    #saveFolders(owner, folders) {
+        power_user.kotatsu_chat_folders = { ...power_user.kotatsu_chat_folders, [owner]: folders };
+        this.#modelCache.model = null;
+        this.#autoOpened = '';
+        saveSettingsDebounced();
+        this.requestUpdate();
+    }
+
+    /** @param {string} owner @param {string} [previous] */
+    async #editFolder(owner, previous = '') {
+        if (!owner || owner !== this.#chatsOwner) return;
+        const model = this.#chatModel(owner);
+        const folders = manualFolders(power_user.kotatsu_chat_folders, owner);
+        const result = await openFolderEditor(model.threads, folders, previous, model.pins);
+        if (result === undefined || owner !== this.#chatsOwner) return;
+        this.#saveFolders(owner, editFolder(folders, previous, result));
+        if (result) this.#onToggleFolder(owner, manualKey(result.name), true);
+    }
+
+    /**
      * The section's shape, rebuilt only when the chats, the pins or the branch tree moved.
      * @param {string} owner
      * @returns {ChatModel}
@@ -1258,13 +1299,15 @@ export class KRailLeft extends LitElement {
         }
         const live = new Set(this._chats.map(row => row.id));
         const pins = new Set(pinIds.filter(id => live.has(id)));
-        // The branch tree's links name a branch's parent when the name alone can't (a renamed parent).
+        // A rename on either side can leave the saved parent link as the only connection.
         /** @type {Map<string, string>|undefined} */
         let parentOf;
         if (tree && tree !== EMPTY_TREE) {
             parentOf = new Map();
             for (const [child, edge] of edgesByChild(tree)) {
-                if (typeof edge.parent === 'string' && edge.parent) parentOf.set(child, edge.parent);
+                if (typeof edge.parent !== 'string' || !edge.parent) continue;
+                const parent = fileRecord(tree, edge.parent);
+                if (isBranchLink(child, edge.via, parent?.checkpoints)) parentOf.set(child, edge.parent);
             }
         }
         const threads = foldBranches(this._chats, { parentOf, keepTop: pins });
@@ -1279,26 +1322,31 @@ export class KRailLeft extends LitElement {
      * @returns {import('../chat-tree.js').FolderTree<ChatRow>}
      */
     #foldersOf(model) {
-        if (!model.folders) model.folders = buildFolders(model.rest);
+        if (!model.folders) {
+            const manual = manualFolders(power_user.kotatsu_chat_folders, this.#chatsOwner);
+            model.folders = buildFolders(model.rest, { manual });
+        }
         return model.folders;
     }
 
     /**
-     * Opens the way to the open chat once per chat switch: the thread holding a branch shows its
-     * branches, and the folders holding it open. The reader can close them again after.
+     * Reveal the current thread, including siblings when reading a branch. Don't accumulate
+     * expanded lists as the reader moves between chats, or undo a manual fold on re-render.
      * @param {string} owner
      * @param {ChatModel} model
      * @returns {void}
      */
     #openWayToActive(owner, model) {
         const active = this._activeChatId;
-        const key = `${owner}\0${active}`;
-        if (!active || key === this.#autoOpened) return;
+        if (!active) return;
         const thread = threadOf(model.threads, active);
         // Not in the list yet (a chat just made, before its fetch lands): try again on the next pass.
         if (!thread) return;
+        const parent = `${owner}\0${thread.row.id}`;
+        const key = `${parent}\0${active}\0${model.pins.has(thread.row.id)}`;
+        if (key === this.#autoOpened) return;
         this.#autoOpened = key;
-        if (thread.row.id !== active) this.#openForks.add(`${owner}\0${thread.row.id}`);
+        this.#activeForks = parent;
         if (model.pins.has(thread.row.id)) return;
         const state = this.#folderState(owner);
         for (const folderKey of folderKeysOf(this.#foldersOf(model), active)) state[folderKey] = true;
@@ -1464,11 +1512,11 @@ export class KRailLeft extends LitElement {
      *   an offshoot's "Branch #3").
      * @param {boolean} [options.offshoot] A folded branch, shown under its parent.
      * @param {number} [options.depth] Folder depth (compact look).
-     * @param {number} [options.forks] Folded branches under this row.
+     * @param {ChatRow[]} [options.branches] Branches under this row, newest first.
      * @param {boolean} [options.forksOpen] Whether they are showing.
      * @returns {unknown}
      */
-    #chatRow(row, { look, pins, label = '', offshoot = false, depth = 0, forks = 0, forksOpen = false }) {
+    #chatRow(row, { look, pins, label = '', offshoot = false, depth = 0, branches = [], forksOpen = false }) {
         if (row.id === this._renamingChatId) {
             return this.#renameRow(row);
         }
@@ -1485,7 +1533,9 @@ export class KRailLeft extends LitElement {
         }
         const count = row.count === null ? '' : `${row.count} message${row.count === 1 ? '' : 's'}`;
         const time = rowTime(row.lastMs);
-        const tip = [row.title, count].filter(Boolean).join(' · ');
+        const tip = [row.title, count, offshoot && row.preview].filter(Boolean).join(' · ');
+        const forks = branches.length;
+        const currentInside = !forksOpen && branches.some(branch => branch.id === this._activeChatId);
         const classes = [
             'k-rl-crow',
             look === 'thread' ? 'k-rl-crow--thread' : 'k-rl-crow--compact',
@@ -1495,10 +1545,22 @@ export class KRailLeft extends LitElement {
             active ? 'is-active' : '',
         ].filter(Boolean).join(' ');
         const forkLabel = `${forks} branch${forks === 1 ? '' : 'es'}`;
-        /** @type {unknown} Recent: the quiet second line; Folders: the time at the right edge. */
+        /** @type {unknown} */
         let trailing = nothing;
-        if (look === 'thread') trailing = html`<span class="k-rl-crow-sub">${[time, count].filter(Boolean).join(' · ')}</span>`;
-        else if (time) trailing = html`<span class="k-rl-meta">${time}</span>`;
+        if (offshoot) {
+            trailing = html`
+                <span class="k-rl-meta">${toRelative(row.lastMs)}</span>
+                <span class="k-rl-branch-preview">${row.preview || count}</span>`;
+        } else if (look === 'thread') {
+            // A folded thread is sorted by its newest activity. Say which chat put it there.
+            const latest = branches[0];
+            const meta = !forksOpen && latest && latest.lastMs > row.lastMs
+                ? [rowTime(latest.lastMs), branchLabel(latest.title, row.title)]
+                : [time, count];
+            trailing = html`<span class="k-rl-crow-sub">${meta.filter(Boolean).join(' · ')}</span>`;
+        } else if (time && !forks) {
+            trailing = html`<span class="k-rl-meta">${time}</span>`;
+        }
         return html`
             <div class=${classes} style=${look === 'compact' ? `--k-rl-depth: ${depth}` : nothing}>
                 <button
@@ -1515,12 +1577,12 @@ export class KRailLeft extends LitElement {
                 ${forks ? html`
                     <button
                         type="button"
-                        class="k-rl-forks"
+                        class="k-rl-forks${currentInside ? ' has-current' : ''}"
                         aria-expanded=${forksOpen ? 'true' : 'false'}
-                        aria-label=${`${forksOpen ? 'Hide' : 'Show'} ${forkLabel} of ${row.title}`}
+                        aria-label=${`${forksOpen ? 'Hide' : 'Show'} ${forkLabel} of ${row.title}${currentInside ? ', contains current chat' : ''}`}
                         title=${forksOpen ? `Hide ${forkLabel}` : `Show ${forkLabel}`}
                         @click=${(/** @type {Event} */ event) => this.#onToggleForks(row.id, event)}
-                    >${icons.fork}<span class="k-rl-forks-count">${forks}</span></button>` : nothing}
+                    >${forkLabel}${icons.chevron}</button>` : nothing}
                 <span class="k-rl-crow-acts">
                     <button
                         type="button"
@@ -1549,8 +1611,8 @@ export class KRailLeft extends LitElement {
      * @returns {unknown}
      */
     #threadRows(thread, look, pins, { label = '', depth = 0 } = {}) {
-        const forks = thread.branches.length;
-        const forksOpen = forks > 0 && this.#openForks.has(`${this.#chatsOwner}\0${thread.row.id}`);
+        const key = `${this.#chatsOwner}\0${thread.row.id}`;
+        const forksOpen = thread.branches.length > 0 && (this.#activeForks === key || this.#openForks.has(key));
         const offshoots = forksOpen ? thread.branches.map(branch => this.#chatRow(branch, {
             look,
             pins,
@@ -1559,9 +1621,9 @@ export class KRailLeft extends LitElement {
             depth: depth + 1,
         })) : [];
         return html`
-            ${this.#chatRow(thread.row, { look, pins, label, depth, forks, forksOpen })}
+            ${this.#chatRow(thread.row, { look, pins, label, depth, branches: thread.branches, forksOpen })}
             ${forksOpen ? html`
-                <div class="k-rl-offshoots" role="group" aria-label=${`Branches of ${thread.row.title}`}>${offshoots}</div>` : nothing}`;
+                <div class="k-rl-offshoots" style=${`--k-rl-depth: ${depth}`} role="group" aria-label=${`Branches of ${thread.row.title}`}>${offshoots}</div>` : nothing}`;
     }
 
     /**
@@ -1802,8 +1864,7 @@ export class KRailLeft extends LitElement {
     }
 
     /**
-     * Folders (sidebar D, "folders from names"): the pinned shelf, folders newest first, then the
-     * chats in no folder.
+     * Pinned shelf, manual folders, automatic folders, then ungrouped chats.
      * @param {string} owner
      * @param {ChatModel} model
      * @returns {unknown}
@@ -1817,13 +1878,25 @@ export class KRailLeft extends LitElement {
             count: chatCount(tree.loose),
             lastMs: newestMs(tree.loose),
         };
-        // With no folders at all, the chats in none are the whole list: open unless closed by hand.
-        const looseOpen = state[LOOSE_KEY] ?? tree.folders.length === 0;
+        // Keep ungrouped chats visible while the reader starts organizing.
+        const manual = tree.folders.filter(folder => folder.manual);
+        const auto = tree.folders.filter(folder => !folder.manual);
+        const looseOpen = state[LOOSE_KEY] ?? auto.length === 0;
         return html`
             ${model.pinned.length ? html`
                 <div class="k-rl-group k-rl-group--pinned" role="presentation">${icons.pin}<span>Pinned</span></div>
                 ${model.pinned.map(thread => this.#threadRows(thread, 'compact', model.pins))}` : nothing}
-            ${tree.folders.map(folder => this.#folderRows(owner, folder, 0, model.pins))}
+            <button type="button" class="k-rl-row k-rl-new-folder"
+                @click=${() => this.#editFolder(owner)}>${icons.plus}New folder</button>
+            ${manual.map(folder => this.#folderRows(owner, folder, 0, model.pins))}
+            ${auto.length || tree.loose.length ? html`
+                <details class="k-rl-details k-rl-auto">
+                    <summary class="k-rl-row" title="How automatic folders work">Automatic folders
+                        <span aria-hidden="true">?</span></summary>
+                    <p>Chats group automatically when two or more names share a prefix.
+                        “Trip - Day 1” and “Trip - Day 2” create <strong>Trip</strong>. Use a space on each side of the dash.</p>
+                </details>` : nothing}
+            ${auto.map(folder => this.#folderRows(owner, folder, 0, model.pins))}
             ${tree.loose.length ? html`
                 ${this.#folderRow(owner, loose, 0, looseOpen, true)}
                 ${looseOpen ? tree.loose.map(thread => this.#threadRows(thread, 'compact', model.pins, { depth: 1 })) : nothing}` : nothing}`;
@@ -1842,9 +1915,17 @@ export class KRailLeft extends LitElement {
         const inside = open ? folder.items.map(item => (item.kind === 'folder'
             ? this.#folderRows(owner, item.folder, depth + 1, pins)
             : this.#threadRows(item.thread, 'compact', pins, { label: item.label, depth: depth + 1 }))) : [];
+        const row = this.#folderRow(owner, folder, depth, open, false);
+        if (!folder.manual) return html`${row}${inside}`;
         return html`
-            ${this.#folderRow(owner, folder, depth, open, false)}
-            ${inside}`;
+            <div class="k-rl-manual">
+                ${row}
+                <button type="button" class="k-rl-crow-act" title="Edit folder and choose chats"
+                    aria-label=${`Edit folder ${folder.name}`} @click=${() => this.#editFolder(owner, folder.name)}>${icons.pencil}</button>
+            </div>
+            ${open && !folder.items.length ? html`
+                <button type="button" class="k-rl-row k-rl-add-chats"
+                    @click=${() => this.#editFolder(owner, folder.name)}>Choose chats</button>` : inside}`;
     }
 
     /**
@@ -1864,12 +1945,13 @@ export class KRailLeft extends LitElement {
                 class="k-rl-row k-rl-row--folder${loose ? ' k-rl-row--loose' : ''}${depth > 0 ? ' is-nested' : ''}"
                 style=${`--k-rl-depth: ${depth}`}
                 aria-expanded=${open ? 'true' : 'false'}
-                title=${[folder.path ? folder.path.join(' - ') : folder.name, chats].join(' · ')}
+                title=${[folder.path ? folder.path.join(' - ') : folder.name, chats, time].filter(Boolean).join(' · ')}
                 @click=${() => this.#onToggleFolder(owner, folder.key, !open)}
             >
                 ${icons.chevron}
+                ${loose ? nothing : icons.folder}
                 <span class="k-rl-name">${folder.name}</span>
-                <span class="k-rl-meta">${folder.count}${time ? ` · ${time}` : ''}</span>
+                <span class="k-rl-meta">${chats}</span>
             </button>`;
     }
 
@@ -2132,8 +2214,11 @@ export class KRailLeft extends LitElement {
                 ${this.#mapRow(0)}`);
         }
         return this.#section('Branches', null, html`
-            ${this.#renderLineage(tree)}
-            ${this.#renderChildren(tree)}
+            <details class="k-rl-details">
+                <summary class="k-rl-row">${icons.chevron}Current chat lineage</summary>
+                ${this.#renderLineage(tree)}
+                ${this.#renderChildren(tree)}
+            </details>
             ${this.#mapRow(tree.edges.length)}`);
     }
 

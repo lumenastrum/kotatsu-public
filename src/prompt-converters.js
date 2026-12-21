@@ -407,7 +407,7 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
     const toolNameMap = {};
 
     // https://ai.google.dev/gemini-api/docs/latest-model#prefilled-model-turn-validation
-    const noPrefillModel = /gemini-3\.[678]-flash|gemini-3\.5-flash-lite|gemini-4-(?:argon|carbon|hydrogen|neon)/.test(model);
+    const noPrefillModel = /gemini-3\.[678]-flash|gemini-3\.5-flash-lite|gemini-(?:4-(?:argon|carbon|hydrogen|neon|helium)|helium)/.test(model);
 
     const contents = [];
     messages.forEach((message, index) => {
@@ -479,7 +479,7 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
                     };
 
                     // https://ai.google.dev/gemini-api/docs/gemini-3#media_resolution
-                    if (/gemini-(?:3|4-(?:argon|carbon|hydrogen|neon))/.test(model) && mediaResolution) {
+                    if (/gemini-(?:3|4-(?:argon|carbon|hydrogen|neon|helium)|helium)/.test(model) && mediaResolution) {
                         part.mediaResolution = {
                             level: mediaResolution,
                         };
@@ -527,14 +527,14 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
 
         // https://ai.google.dev/gemini-api/docs/gemini-3#migrating_from_other_models
         // Inject stored thought signatures, or fall back to bypass magic for Gemini 3
-        if (/gemini-(?:3|4-(?:argon|carbon|hydrogen|neon))/.test(model) || /gemini-2\.5/.test(model)) {
+        if (/gemini-(?:3|4-(?:argon|carbon|hydrogen|neon|helium)|helium)/.test(model) || /gemini-2\.5/.test(model)) {
             const skipSignatureMagic = 'skip_thought_signature_validator';
             const textSignature = message.signature;
 
             parts.forEach((part) => {
                 if (enableThoughtSignatures && textSignature && typeof part.text === 'string') {
                     part.thoughtSignature = textSignature;
-                } else if (/gemini-(?:3|4-(?:argon|carbon|hydrogen|neon))/.test(model)) {
+                } else if (/gemini-(?:3|4-(?:argon|carbon|hydrogen|neon|helium)|helium)/.test(model)) {
                     // Gemini 3 and 4 Argon/Carbon/Hydrogen/Neon: Fall back to bypass magic for function calls (mandatory) and images
                     if (part.functionCall && !part.thoughtSignature) {
                         part.thoughtSignature = skipSignatureMagic;
@@ -552,16 +552,19 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
         // merge consecutive messages with the same role
         if (index > 0 && message.role === contents[contents.length - 1].role) {
             parts.forEach((part) => {
-                if (part.text) {
-                    const textPart = contents[contents.length - 1].parts.find(p => typeof p.text === 'string');
-                    if (textPart) {
-                        textPart.text += '\n\n' + part.text;
+                const targetParts = contents[contents.length - 1].parts;
+                const isStructuredOrSigned = Boolean(part.inlineData || part.functionCall || part.functionResponse || part.thoughtSignature || part.mediaResolution);
+                if (isStructuredOrSigned) {
+                    targetParts.push(part);
+                } else if (part.text) {
+                    const lastPart = targetParts[targetParts.length - 1];
+                    const canMergeText = lastPart && typeof lastPart.text === 'string'
+                        && !(lastPart.inlineData || lastPart.functionCall || lastPart.functionResponse || lastPart.thoughtSignature || lastPart.mediaResolution);
+                    if (canMergeText) {
+                        lastPart.text += '\n\n' + part.text;
                     } else {
-                        contents[contents.length - 1].parts.push(part);
+                        targetParts.push(part);
                     }
-                }
-                if (part.inlineData || part.functionCall || part.functionResponse || part.thoughtSignature || part.mediaResolution) {
-                    contents[contents.length - 1].parts.push(part);
                 }
             });
         } else {
@@ -1127,6 +1130,10 @@ export function cachingSystemPromptForOpenRouter(messages, ttl = undefined) {
  * @returns {number|string|null} Budget tokens, effort string, or null
  */
 export function calculateClaudeBudgetTokens(maxTokens, reasoningEffort, stream, isAdaptiveModel) {
+    if (!reasoningEffort) {
+        return null;
+    }
+
     // Adaptive thinking for Opus 4.6+: return effort string (like Gemini 3)
     if (isAdaptiveModel) {
         switch (reasoningEffort) {
@@ -1311,8 +1318,8 @@ export function calculateGoogleBudgetTokens(maxTokens, reasoningEffort, model) {
         return getGemini3ProBudget();
     }
 
-    // Gemini 4 Argon, Carbon, Hydrogen and Neon take low / medium / high and reject minimal (live-verified 2026-10-13 / 2026-11-10 / 2026-11-12 / 2026-11-20)
-    if (/gemini-3[.\d]*-flash|gemini-4-(?:argon|carbon|hydrogen|neon)/.test(model)) {
+    // Gemini 4 Argon, Carbon, Hydrogen and Neon take low / medium / high and reject minimal (live-verified 2026-10-13 / 2026-11-10 / 2026-11-12 / 2026-11-20). Helium also takes minimal (2026-12-21)
+    if (/gemini-3[.\d]*-flash|gemini-(?:4-(?:argon|carbon|hydrogen|neon|helium)|helium)/.test(model)) {
         return getGemini3FlashBudget();
     }
 

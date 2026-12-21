@@ -158,6 +158,9 @@ export const LINES = Object.freeze({
     whatsNewPictureMenu: Object.freeze([
         'Every picture remembers how it was made now. Found a lucky seed? Click it and keep it.',
     ]),
+    whatsNewFolders: Object.freeze([
+        'I tidied the shelf! Well, I bought the folders. You get to do the tidying.',
+    ]),
     whatsNewAgain: Object.freeze([
         'Missed something? Here\'s the latest again. I saved you a mikan.',
     ]),

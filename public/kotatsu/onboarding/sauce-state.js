@@ -273,7 +273,7 @@ export const DIALS = Object.freeze({
  * @returns {number} Tokens.
  */
 export function bridgeContextCeiling(model) {
-    return /^claude-(sonnet-4-5|sonnet-4-6|opus-4-6|opus-4-7|opus-4-8|sonnet-5|opus-5|fable-5)/.test(String(model ?? '')) ? 1000000 : 200000;
+    return /^claude-(sonnet-4-5|sonnet-4-6|opus-4-6|opus-4-7|opus-4-8|sonnet-5|opus-5|haiku-5|fable-5)/.test(String(model ?? '')) ? 1000000 : 200000;
 }
 
 /**

@@ -2696,7 +2696,7 @@ function getReasoningEffort(settings = null, model = null) {
                 }
 
                 if ([chat_completion_sources.OPENAI, chat_completion_sources.AZURE_OPENAI].includes(settings.chat_completion_source)) {
-                    if (/^(?:gpt-5\.(?:4|5|6)|gpt-6-(?:sol|luna))/.test(model)) {
+                    if (/^(?:gpt-5\.(?:4|5|6)|gpt-6-(?:sol|luna)|gpt-6\.1-terra)/.test(model)) {
                         return 'none';
                     }
                     if (/^gpt-5/.test(model)) {
@@ -2707,8 +2707,9 @@ function getReasoningEffort(settings = null, model = null) {
                 return reasoning_effort_types.low;
             case reasoning_effort_types.max:
                 if ([chat_completion_sources.OPENAI, chat_completion_sources.AZURE_OPENAI].includes(settings.chat_completion_source)
-                    && /^gpt-6-/.test(model)) {
-                    return reasoning_effort_types.max;
+                    && /^gpt-6(?:\.\d+)?-/.test(model)) {
+                    // KOTATSU-PATCH 2026-12-21: every GPT-6.x rejects "max" on Chat Completions (live-verified, 6 through 6.3)
+                    return 'xhigh';
                 }
                 if ([chat_completion_sources.OPENAI, chat_completion_sources.AZURE_OPENAI].includes(settings.chat_completion_source)
                     && /^gpt-5\.6/.test(model)) {
@@ -2772,7 +2773,7 @@ export async function createGenerationParameters(settings, model, type, messages
 
     // DeepSeek only accepts image blocks in user messages. Media can also be
     // attached to system and assistant messages by the shared inlining path.
-    const isDeepSeekVisionModel = typeof model === 'string' && model.toLowerCase().includes('deepseek-v4-flash-vision-exp');
+    const isDeepSeekVisionModel = typeof model === 'string' && /deepseek-(?:flash|v4-flash)/i.test(model);
     if (isDeepSeekVisionModel) {
         messages = messages.flatMap((message) => {
             if (!['system', 'assistant'].includes(message.role) || !Array.isArray(message.content)) {
@@ -3215,10 +3216,16 @@ export async function createGenerationParameters(settings, model, type, messages
         }
     }
 
-    if (gptSources.includes(settings.chat_completion_source) && /gpt-6-/.test(model)) {
+    if (gptSources.includes(settings.chat_completion_source) && /gpt-6(?:\.\d+)?-/.test(model)) {
         generate_data.max_completion_tokens = generate_data.max_tokens;
         delete generate_data.max_tokens;
-        if (model.includes('gpt-6-astra') || generate_data.reasoning_effort !== 'none') {
+        // KOTATSU-PATCH 2026-12-21: rejected at every effort (live-verified, 6 through 6.3)
+        delete generate_data.stop;
+        delete generate_data.logit_bias;
+        // Samplers and penalties are only accepted with reasoning off, which every Astra and Sol 6.1+ refuse
+        if (/gpt-6(?:\.\d+)?-astra|gpt-6\.\d+-sol/.test(model) || generate_data.reasoning_effort !== 'none') {
+            delete generate_data.frequency_penalty;
+            delete generate_data.presence_penalty;
             delete generate_data.temperature;
             delete generate_data.top_p;
             delete generate_data.logprobs;
@@ -3229,7 +3236,7 @@ export async function createGenerationParameters(settings, model, type, messages
     // Claude Fable / Claude 5 models removed sampling parameters and reject them with HTTP 400,
     // including via OpenAI-compatible proxies. Unanchored to also match prefixed ids
     // like 'anthropic/claude-fable-5' or 'anthropic/claude-opus-5'.
-    if (/claude-(fable|opus-5|sonnet-5)/.test(model)) {
+    if (/claude-(fable|opus-5|sonnet-5|haiku-5)/.test(model)) {
         delete generate_data.temperature;
         delete generate_data.top_p;
         delete generate_data.top_k;
@@ -5331,7 +5338,7 @@ function getMaxContextOpenAI(value) {
 
     /** @type {[RegExp, number][]} */
     const contextMap = [
-        [/^gpt-6-/, max_1050k],
+        [/^gpt-6(?:\.\d+)?-/, max_1050k],
         [/^gpt-5\.6/, max_1050k],
         [/^gpt-5\.[45]/, max_1mil],
         [/^gpt-5/, max_400k],
@@ -5384,7 +5391,7 @@ function getGeminiMaxContext(model, isUnlocked) {
         [/gemini-3\.1-flash-image/, max_128k],
         [/gemini-3-pro-image/, max_64k],
         [/gemini-(?:3[.\d]*|2\.(?:5|0))-(pro|flash)/, max_1mil],
-        [/gemini-4-(?:argon|carbon|hydrogen|neon)/, max_1mil],
+        [/gemini-(?:4-(?:argon|carbon|hydrogen|neon|helium)|helium)/, max_1mil],
         [/(gemini-exp|learnlm-2\.0-flash|gemini-robotics)/, max_1mil],
         [/gemma-3-27b-it/, max_128k],
         [/gemma-3n-e4b-it/, max_8k],
@@ -5502,6 +5509,7 @@ function getZaiMaxContext(model, isUnlocked) {
     }
 
     const contextMap = {
+        'glm-5.4': max_1mil,
         'glm-5.3': max_1mil, // KOTATSU-PATCH 2026-08-14: 1M ctx per Z.AI docs (same base as 5.2)
         'glm-5.3-flashx': max_1mil, // KOTATSU-PATCH 2026-10-23: the high-speed 5.3-flash tier, live on api.z.ai /models; 1M per OpenRouter and the listings (Z.ai's docs page covers glm-5.3 only)
         'glm-5.3-flash': max_1mil, // KOTATSU-PATCH 2026-08-26: launch-day add (ex-stealth "Ox Alpha"), 1M ctx per Z.AI launch; id live-verified against api.z.ai
@@ -5979,7 +5987,7 @@ async function onModelChange() {
     if (oai_settings.chat_completion_source == chat_completion_sources.CLAUDE) {
         if (oai_settings.max_context_unlocked) {
             $('#openai_max_context').attr('max', unlocked_max);
-        } else if (/^claude-(sonnet-4-5|sonnet-4-6|sonnet-5|opus-4-6|opus-4-7|opus-4-8|opus-5|fable)/.test(value)) {
+        } else if (/^claude-(sonnet-4-5|sonnet-4-6|sonnet-5|opus-4-6|opus-4-7|opus-4-8|opus-5|haiku-5|fable)/.test(value)) {
             $('#openai_max_context').attr('max', max_1mil);
         } else if (/^claude-(3|opus|haiku|sonnet)/.test(value)) {
             $('#openai_max_context').attr('max', max_200k);
@@ -6245,7 +6253,8 @@ async function onModelChange() {
     }
 
     if (oai_settings.chat_completion_source === chat_completion_sources.MINIMAX) {
-        const maxContext = 204800;
+        // KOTATSU-PATCH 2026-12-21: 1M on every live model (M3, M3.1-Flash, M4) per MiniMax's own docs; was a flat 204,800
+        const maxContext = oai_settings.max_context_unlocked ? unlocked_max : max_1mil;
         $('#openai_max_context').attr('max', maxContext);
         oai_settings.openai_max_context = Math.min(Number($('#openai_max_context').attr('max')), oai_settings.openai_max_context);
         $('#openai_max_context').val(oai_settings.openai_max_context).trigger('input');
@@ -6493,6 +6502,9 @@ export function isImageInliningSupported() {
         'gpt-4.1',
         'gpt-4.5-preview',
         'gpt-4o',
+        'gpt-6.3-astra',
+        'gpt-6.2-',
+        'gpt-6.1-',
         'gpt-6-astra',
         'gpt-6-sol',
         'gpt-6-luna',
@@ -6508,6 +6520,7 @@ export function isImageInliningSupported() {
         'claude-sonnet-4',
         'claude-sonnet-5',
         'claude-haiku-4',
+        'claude-haiku-5',
         // Cohere
         'c4ai-aya-vision',
         'command-a-vision',
@@ -6515,6 +6528,8 @@ export function isImageInliningSupported() {
         'gemini-2.0',
         'gemini-2.5',
         'gemini-3',
+        'gemini-helium',
+        'gemini-4-helium',
         'gemini-4-neon',
         'gemini-4-carbon',
         'gemini-4-hydrogen',
@@ -6544,11 +6559,13 @@ export function isImageInliningSupported() {
         'kimi-k2.5',
         'kimi-latest',
         // DeepSeek
+        'deepseek-flash',
         'deepseek-v4-flash-vision-exp',
         // Z.AI (GLM)
         'glm-4.5v',
         'glm-4.6v',
         'glm-5v-turbo',
+        'glm-5.4',
         'autoglm-phone',
         // SiliconFlow
         'Qwen/Qwen3-VL-32B-Instruct',
@@ -6598,14 +6615,17 @@ export function isImageInliningSupported() {
             return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.moonshot_model)?.supports_image_in);
         case chat_completion_sources.XIAOMI:
             // KOTATSU-PATCH 2026-10-04: live-probed — v2.6 (incl. pro-ultraspeed) reads images,
-            // mimo-v2.5-pro 404s "No endpoints found that support image input"; v2.5 is omni per Xiaomi.
-            return /^mimo-v2\.6/.test(oai_settings.xiaomi_model) || oai_settings.xiaomi_model === 'mimo-v2.5';
+            // Xiaomi retired mimo-v2.5 and v2.5-pro on 2026-10-21.
+            return /^mimo-v2\.6/.test(oai_settings.xiaomi_model);
         case chat_completion_sources.NANOGPT:
             return (Array.isArray(model_list) && model_list.find(m => m.id === oai_settings.nanogpt_model)?.capabilities?.vision);
         case chat_completion_sources.ZAI:
             return visionSupportedModels.some(model => oai_settings.zai_model.includes(model));
         case chat_completion_sources.SILICONFLOW:
             return visionSupportedModels.some(model => oai_settings.siliconflow_model.includes(model));
+        case chat_completion_sources.MINIMAX:
+            // KOTATSU-PATCH 2026-12-21: every live MiniMax model reads images (MiniMax docs, text-models-matrix)
+            return true;
         case chat_completion_sources.DEEPSEEK:
             return visionSupportedModels.some(model => oai_settings.deepseek_model.includes(model));
         case chat_completion_sources.WORKERS_AI: {
@@ -6638,6 +6658,8 @@ export function isVideoInliningSupported() {
         'gemini-2.5',
         'gemini-exp-1206',
         'gemini-3',
+        'gemini-helium',
+        'gemini-4-helium',
         'gemini-4-neon',
         'gemini-4-carbon',
         'gemini-4-hydrogen',
@@ -6647,6 +6669,7 @@ export function isVideoInliningSupported() {
         'glm-4.5v',
         'glm-4.6v',
         'glm-5v-turbo',
+        'glm-5.4',
     ];
 
     switch (oai_settings.chat_completion_source) {
@@ -6680,6 +6703,8 @@ export function isAudioInliningSupported() {
         'gemini-2.0',
         'gemini-2.5',
         'gemini-3',
+        'gemini-helium',
+        'gemini-4-helium',
         'gemini-4-neon',
         'gemini-4-carbon',
         'gemini-4-hydrogen',
